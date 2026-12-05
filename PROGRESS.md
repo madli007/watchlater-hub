@@ -37,12 +37,15 @@
 - `scripts/scan-build.mjs` preišče build (secret ključi, JWT z vlogo ≠ anon, povezave do baze, mock, source mape);
   preizkušeno tudi z namerno podtaknjeno skrivnostjo.
 
+### 2026-12-05 — nastavitev projekta
+
+- `/auth/v1/settings`: registracije izklopljene, potrditev e-pošte izklopljena, anonimna prijava in drugi ponudniki izklopljeni.
+- Račun ustvarjen v dashboardu z `@watchlater.invalid` — **Supabase domeno `.invalid` sprejme**, račun je potrjen.
+
 ## Ni bilo preverjeno
 
-- **Prava prijava** — v projektu še ni računa (ustvari ga uporabnik). Ni preverjeno, ali Supabase sprejme
-  `@watchlater.invalid` pri ustvarjanju uporabnika v dashboardu (rezerva: `.test`, glej README).
-- Izklop registracij in minimalna dolžina gesla na projektu (dashboard; konektor tega ne nastavlja).
-  **Dokler registracije niso izklopljene, se lahko kdorkoli registrira** — vidi pa samo svoje (prazne) podatke.
+- **Prava prijava v aplikaciji** — račun obstaja (5. 12. 2026), prijave z njim še ni bilo.
+- Minimalna dolžina gesla (16) — ni vidna v javnih nastavitvah, preveri v dashboardu.
 - GitHub Actions (`deploy-pages.yml`, `backup.yml`) niso bili pognani — repo še ni pushan, zaseben repo za kopije ne obstaja.
 - `pg_dump` proti pravemu projektu prek session poolerja (pravi postopek obnovitve je preizkušen le na PGlite).
 - Namestitev PWA na pravem telefonu in obvestilo »Na voljo je nova različica« (potrebuje dve objavi).
