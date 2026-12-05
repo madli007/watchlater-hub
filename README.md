@@ -39,7 +39,7 @@ npm run dev:mock     # brez Supabasea: račun "test", geslo "pravilno-geslo-123"
 Projekt: `watchlater-hub` (eu-central-1). Migracije so v `supabase/migrations/` (prva je že nameščena).
 
 1. *Authentication → Sign In / Providers*: **Allow new users to sign up = off**; *Email*: **Confirm email = off**.
-2. *Authentication → Policies / Password*: minimalna dolžina **16**.
+2. *Authentication → Sign In / Providers → Email* (klik na ponudnika Email): *Minimum password length* = **16**, *Password requirements* = male + velike črke + številke → *Save*.
 3. *Authentication → Users → Add user → Create new user*: e-naslov `<ime>@watchlater.invalid`
    (npr. `matej@watchlater.invalid`), dolgo geslo, **Auto Confirm User**. V aplikaciji vpišeš samo `<ime>`.
    Domena `.invalid` je rezervirana (RFC 2606) in ne more prejemati pošte. Če je Supabase ne sprejme,
