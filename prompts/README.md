@@ -9,7 +9,7 @@ Kjer se prompt in načrt razlikujeta, **velja prompt**.
 | # | Prompt | Vsebina | Stanje | Commit | Predpogoj |
 |---|---|---|---|---|---|
 | 01 | [osnova](01-osnova.md) | repo, baza, zaklep, prijava (brez 2FA), ogrodje UI, objava, varnostne kopije | ✅ | 6e86a1c | — |
-| 02 | [uvoz-triage](02-uvoz-triage.md) | domena, uvoz s predogledom, triage na računalniku in telefonu, razveljavitev | ✅ | | 01 |
+| 02 | [uvoz-triage](02-uvoz-triage.md) | domena, uvoz s predogledom, triage na računalniku in telefonu, razveljavitev | ✅ | c49dd77 | 01 |
 | 03 | *(še ni napisan)* | nova skripta, pošiljanje v hub, brisanje in potrditev | 📝 | | 02 |
 | 04 | *(še ni napisan)* | pravila, serije, statistika, plani, nove funkcije | 📝 | | 02 |
 
