@@ -45,12 +45,13 @@
 - Push na GitHub; vklopljen Pages (vir: Actions), nastavljeni *Variables*. `deploy-pages.yml` uspešen (lint, typecheck,
   testi, test:db, build, preiskava, objava). https://madli007.github.io/watchlater-hub/ odpre prijavo, CSP vsebuje projekt,
   service worker pod `/watchlater-hub/`, konzola brez napak. Opozorilo Actions: `configure-pages@v5`/`deploy-pages@v4` še na Node 20.
+- Supabase *Site URL* nastavljen (uporabnik). Zaseben repo `madli007/watchlater-hub-backups` iz predloge `backup-repo/`;
+  Variables nastavljeni, secret `SUPABASE_DB_URL` (session pooler) dodal uporabnik. Ročni zagon uspešen v 1 min:
+  keep-alive 200, pg_dump 17.12, `backups/daily/2026-12-05/` (schema z 8 tabelami, data, counts), commit v repo.
 
 ## Ni bilo preverjeno
 
 - Minimalna dolžina gesla (16) — ni vidna v javnih nastavitvah, preveri v dashboardu.
-- `backup.yml` ni bil pognan — zaseben repo za kopije še ne obstaja.
-- Supabase *Site URL* (`https://madli007.github.io/watchlater-hub/`) nastavi uporabnik.
-- `pg_dump` proti pravemu projektu prek session poolerja (pravi postopek obnovitve je preizkušen le na PGlite).
+- Obnovitev iz prave kopije v novo bazo (postopek je preizkušen le na PGlite; prava kopija je zaenkrat prazna).
 - Namestitev PWA na pravem telefonu in obvestilo »Na voljo je nova različica« (potrebuje dve objavi).
 - Velikost JS: 784 kB (233 kB gzip). Sprejemljivo za zasebno aplikacijo; razdelitev kode v promptu 02, če bo treba.
