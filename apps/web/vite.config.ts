@@ -45,7 +45,15 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), 'VITE_');
   return {
     base: './',
-    resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
+    resolve: {
+      alias: [
+        { find: '@', replacement: fileURLToPath(new URL('./src', import.meta.url)) },
+        // The mock (PGlite in a worker, ~16 MB) exists only in `--mode mock` and tests.
+        ...(mode === 'mock' || mode === 'test'
+          ? []
+          : [{ find: /^\.\/mock-backend$/, replacement: fileURLToPath(new URL('./src/lib/mock-backend.stub.ts', import.meta.url)) }]),
+      ],
+    },
     define: { __APP_VERSION__: JSON.stringify(pkg.version) },
     plugins: [
       react(),
@@ -81,9 +89,11 @@ export default defineConfig(({ mode }) => {
         },
       }),
     ],
+    // PGlite (mock mode only) ships its own wasm/data files; pre-bundling breaks their URLs.
+    optimizeDeps: { exclude: ['@electric-sql/pglite'] },
+    worker: { format: 'es' },
     server: { port: 5173, strictPort: true },
     preview: { port: 4173, strictPort: true },
-    // ~230 kB gzip (react-dom, supabase-js, router, zod); fine for a private app, revisit with code splitting in prompt 02.
     build: { sourcemap: false, chunkSizeWarningLimit: 900 },
     test: {
       name: 'web',

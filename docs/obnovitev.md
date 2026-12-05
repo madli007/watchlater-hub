@@ -65,3 +65,16 @@ Ne nalagaj čez obstoječe podatke (podvojeni ključi → celotna transakcija se
 Najprej naredi svežo kopijo (*Actions → Varnostna kopija → Run workflow*), nato bazo izprazni z
 `truncate public.reconciliations, public.cleanup_runs, public.action_log, public.saved_views, public.import_changes, public.import_items, public.videos, public.imports;`
 in ponovi korak 3. Brisanje videov sicer blokira sprožilec; `truncate` ga ne sproži.
+
+## Kopija iz aplikacije (JSON)
+
+*Nastavitve → Varnostna kopija* prenese celotno stanje računa kot JSON (`watchlater-hub-backup-*.json`, format
+`watchlater-hub-backup` različica 1: uvozi, videi, spremembe uvozov, pogledi, zgodovina dejanj, načrti, poročila;
+`import_items` so začasni in niso vključeni). Datoteka vsebuje osebne podatke — ne v javni repo (`.gitignore` jo izključi).
+
+*Obnovi iz kopije …* najprej pokaže primerjavo števila vrstic (zdaj / iz kopije):
+- **prazen račun:** obnovi vse, stanje je enako kot ob kopiji (tudi `version`);
+- **račun s podatki:** gumb »Zamenjaj« se odklene šele, ko v istem oknu preneseš kopijo trenutnega stanja in označiš,
+  da razumeš zamenjavo. RPC `restore_backup(p_mode => 'replace')` v eni transakciji izbriše in naloži; če kaj ne uspe, ostane staro stanje.
+
+Preizkušeno: `supabase/tests/rpc.test.ts` (prazna baza in zamenjava → enako stanje) in v brskalniku (mock, 5.300 videov).

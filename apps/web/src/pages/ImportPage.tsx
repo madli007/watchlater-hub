@@ -1,0 +1,362 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { CheckCircle2, FileJson, Upload } from 'lucide-react';
+import { useRef, useState, type DragEvent } from 'react';
+import { Link } from 'react-router';
+import { toast } from 'sonner';
+import {
+  buildImportPreview,
+  channelLabel,
+  IMPORT_LIMITS,
+  parseExportText,
+  type ImportPreview,
+  type ParsedExport,
+  type VideoRow,
+  videoCount,
+} from '@wlh/domain';
+import { useAuth } from '@/auth/AuthProvider';
+import { Alert, Button, Card, PageHeader, Progress, Segmented, Spinner, Stat, formatDateTime } from '@/components/ui';
+import { describeError, getOverview, getVideos, listImports, runImport, type CommitImportResult } from '@/lib/api';
+import { overviewKey, useData, videosKey } from '@/lib/data';
+import { cn } from '@/lib/utils';
+
+type Loaded = { fileName: string; parsed: ParsedExport; preview: ImportPreview; requestId: string; parseMs: number };
+
+const LIST_LIMIT = 200;
+
+/** Milliseconds since the call, for the result card. */
+function stopwatch() {
+  const t0 = performance.now();
+  return () => Math.round(performance.now() - t0);
+}
+
+export function ImportPage() {
+  const { backend, session } = useAuth();
+  const queryClient = useQueryClient();
+  const { loading } = useData();
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<'reading' | 'committing' | null>(null);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [acknowledged, setAcknowledged] = useState(false);
+  const [result, setResult] = useState<CommitImportResult | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const imports = useQuery({ queryKey: ['imports', session?.userId], queryFn: () => listImports(backend) });
+
+  /** Fresh server state (not the optimistic overlay) is the baseline of the preview. */
+  async function buildPreview(fileName: string, text: string) {
+    const t0 = performance.now();
+    const parsed = parseExportText(text);
+    if (!parsed.ok) {
+      setError(parsed.error);
+      return;
+    }
+    const [current, overview] = await Promise.all([
+      queryClient.fetchQuery({ queryKey: videosKey(session?.userId), queryFn: () => getVideos(backend), staleTime: 0 }),
+      queryClient.fetchQuery({ queryKey: overviewKey(session?.userId), queryFn: () => getOverview(backend), staleTime: 0 }),
+    ]);
+    const last = overview.latest_import_id
+      ? { id: overview.latest_import_id, exported_at: overview.latest_import_exported_at, fingerprint: overview.latest_import_fingerprint }
+      : null;
+    const preview = buildImportPreview(parsed.data, current as VideoRow[], last);
+    const parseMs = Math.round(performance.now() - t0);
+    setLoaded({ fileName, parsed: parsed.data, preview, requestId: crypto.randomUUID(), parseMs });
+  }
+
+  async function onFile(file: File | undefined) {
+    if (!file) return;
+    setError(null);
+    setResult(null);
+    setLoaded(null);
+    setAcknowledged(false);
+    if (file.size > IMPORT_LIMITS.maxFileBytes) {
+      setError(`Datoteka je prevelika (${Math.round(file.size / 1e6)} MB, največ ${IMPORT_LIMITS.maxFileBytes / 1e6} MB).`);
+      return;
+    }
+    setBusy('reading');
+    try {
+      await buildPreview(file.name, await file.text());
+    } catch (e) {
+      setError(describeError(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function commit() {
+    if (!loaded) return;
+    setBusy('committing');
+    setError(null);
+    try {
+      const elapsed = stopwatch();
+      const res = await runImport(backend, loaded.requestId, loaded.parsed, loaded.preview, (done, total) => setProgress({ done, total }));
+      const ms = elapsed();
+      if (res.status === 'rejected') {
+        setError('Medtem je bil potrjen drug uvoz (npr. v drugem zavihku). Pregled sem osvežil — preveri ga in potrdi znova.');
+        await refreshPreview();
+        return;
+      }
+      setResult(res);
+      setLoaded(null);
+      toast.success(`Uvoz potrjen v ${(ms / 1000).toLocaleString('sl-SI', { maximumFractionDigits: 1 })} s.`);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: videosKey(session?.userId) }),
+        queryClient.invalidateQueries({ queryKey: overviewKey(session?.userId) }),
+        queryClient.invalidateQueries({ queryKey: ['imports', session?.userId] }),
+      ]);
+    } catch (e) {
+      setError(describeError(e));
+    } finally {
+      setBusy(null);
+      setProgress(null);
+    }
+  }
+
+  /** After a rejected (stale) commit: same file, new baseline, new request id. */
+  async function refreshPreview() {
+    if (!loaded) return;
+    const [current, overview] = await Promise.all([
+      queryClient.fetchQuery({ queryKey: videosKey(session?.userId), queryFn: () => getVideos(backend), staleTime: 0 }),
+      queryClient.fetchQuery({ queryKey: overviewKey(session?.userId), queryFn: () => getOverview(backend), staleTime: 0 }),
+    ]);
+    const last = overview.latest_import_id ? { id: overview.latest_import_id, exported_at: overview.latest_import_exported_at, fingerprint: overview.latest_import_fingerprint } : null;
+    setLoaded({ ...loaded, preview: buildImportPreview(loaded.parsed, current, last), requestId: crypto.randomUUID() });
+    setAcknowledged(false);
+  }
+
+  const onDrop = (e: DragEvent) => {
+    e.preventDefault();
+    setDragging(false);
+    void onFile(e.dataTransfer.files[0]);
+  };
+
+  const serious = loaded?.preview.warnings.filter((w) => w.serious) ?? [];
+  const canCommit = !!loaded && busy === null && (serious.length === 0 || acknowledged);
+
+  return (
+    <>
+      <PageHeader title="Uvoz" description="Export iz skripte na YouTubu → pregled sprememb → potrditev. Do potrditve se ne spremeni nič." />
+
+      {!loaded ? (
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={onDrop}
+          className={cn('flex flex-col items-center rounded-xl border-2 border-dashed border-border bg-surface px-6 py-10 text-center', dragging && 'border-accent bg-accent-soft')}
+        >
+          <div className="mb-3 flex size-12 items-center justify-center rounded-full bg-accent-soft text-accent" aria-hidden>
+            <FileJson className="size-6" />
+          </div>
+          <p className="font-semibold">Povleci export (JSON) sem</p>
+          <p className="mt-1 text-sm text-muted">ali ga izberi. Podprta sta format skripte 0.9.0 (v1) in v2.</p>
+          <input ref={inputRef} type="file" accept=".json,application/json" className="sr-only" id="import-file" onChange={(e) => void onFile(e.target.files?.[0] ?? undefined)} />
+          <Button className="mt-4" onClick={() => inputRef.current?.click()} disabled={busy !== null || loading}>
+            <Upload className="size-4" aria-hidden /> Izberi datoteko
+          </Button>
+          {busy === 'reading' ? <div className="mt-4"><Spinner label="Berem in primerjam …" /></div> : null}
+        </div>
+      ) : null}
+
+      {error ? <Alert tone="danger" title="Uvoz ni mogoč" className="mt-4">{error}</Alert> : null}
+
+      {result ? (
+        <Card className="mt-4 p-5">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="size-5 text-keep" aria-hidden />
+            <h2 className="font-semibold">{result.replayed ? 'Uvoz je bil že potrjen' : 'Uvoz potrjen'}</h2>
+          </div>
+          <p className="mt-2 text-sm text-muted">
+            Novih {result.added ?? 0}, odstranjenih {result.removed ?? 0}, vrnjenih {result.returned ?? 0}, spremenjenih {result.changed ?? 0}. Na seznamu je zdaj {result.present_after ?? 0} videov.
+          </p>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Button asChild>
+              <Link to="/novo">Na nove videe</Link>
+            </Button>
+            <Button asChild variant="secondary">
+              <Link to="/triage?new=1">Novi v Triage</Link>
+            </Button>
+          </div>
+        </Card>
+      ) : null}
+
+      {loaded ? (
+        <PreviewView
+          loaded={loaded}
+          busy={busy}
+          progress={progress}
+          acknowledged={acknowledged}
+          setAcknowledged={setAcknowledged}
+          canCommit={canCommit}
+          onCommit={() => void commit()}
+          onCancel={() => setLoaded(null)}
+        />
+      ) : null}
+
+      <section className="mt-8" aria-labelledby="import-history">
+        <h2 id="import-history" className="mb-2 font-semibold">
+          Zgodovina uvozov
+        </h2>
+        {imports.isPending ? <Spinner /> : null}
+        <ul className="divide-y divide-border rounded-xl border border-border bg-surface">
+          {(imports.data ?? [])
+            .filter((i) => i.status !== 'pending')
+            .map((i) => (
+              <li key={i.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm">
+                <span>
+                  <span className="font-medium">{formatDateTime(i.committed_at ?? i.created_at)}</span>
+                  <span className="text-muted"> · export {formatDateTime(i.exported_at)} · {videoCount(i.item_count)}</span>
+                </span>
+                {i.status === 'committed' ? (
+                  <span className="text-xs text-muted">
+                    +{i.counts.added ?? 0} / −{i.counts.removed ?? 0} / ↺{i.counts.returned ?? 0} / ~{i.counts.changed ?? 0}
+                  </span>
+                ) : (
+                  <span className="text-xs text-danger">zavrnjen{i.counts.reason === 'stale_baseline' ? ' (zastarelo izhodišče)' : ''}</span>
+                )}
+              </li>
+            ))}
+          {imports.data && !imports.data.some((i) => i.status !== 'pending') ? <li className="px-4 py-3 text-sm text-muted">Še ni uvozov.</li> : null}
+        </ul>
+      </section>
+    </>
+  );
+}
+
+type Tab = 'added' | 'removed' | 'returned' | 'changed' | 'invalid';
+
+function PreviewView({
+  loaded,
+  busy,
+  progress,
+  acknowledged,
+  setAcknowledged,
+  canCommit,
+  onCommit,
+  onCancel,
+}: {
+  loaded: Loaded;
+  busy: 'reading' | 'committing' | null;
+  progress: { done: number; total: number } | null;
+  acknowledged: boolean;
+  setAcknowledged(v: boolean): void;
+  canCommit: boolean;
+  onCommit(): void;
+  onCancel(): void;
+}) {
+  const { preview, parsed } = loaded;
+  const c = preview.counts;
+  const [tab, setTab] = useState<Tab>(c.added ? 'added' : c.removed ? 'removed' : c.changed ? 'changed' : c.returned ? 'returned' : 'invalid');
+  const serious = preview.warnings.filter((w) => w.serious);
+  const items: { id: string; title: string; detail: string }[] =
+    tab === 'added'
+      ? preview.added.map((v) => ({ id: v.video_id, title: v.title, detail: v.channel_name ?? '' }))
+      : tab === 'returned'
+        ? preview.returned.map((v) => ({ id: v.video_id, title: v.title, detail: v.channel_name ?? '' }))
+        : tab === 'removed'
+          ? preview.removed.map((v) => ({ id: v.video_id, title: v.title, detail: `${channelLabel(v)}${v.decision !== 'undecided' ? ' · odločitev ostane' : ''}` }))
+          : tab === 'changed'
+            ? preview.changed.map((ch) => ({
+                id: ch.row.video_id,
+                title: ch.row.title,
+                detail: Object.entries(ch.fields)
+                  .map(([k, f]) => `${FIELD_LABELS[k] ?? k}: ${String(f!.before ?? '–')} → ${String(f!.after ?? '–')}`)
+                  .join('; '),
+              }))
+            : [
+                ...parsed.invalid.map((i) => ({ id: i.videoId ?? `#${i.index + 1}`, title: `Vnos ${i.index + 1}`, detail: i.reason })),
+                ...parsed.duplicates.map((id) => ({ id, title: 'Podvojen', detail: 'ostane prvi' })),
+              ];
+
+  return (
+    <div className="mt-4 space-y-4">
+      <Card className="p-5">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h2 className="font-semibold">Pregled: {loaded.fileName}</h2>
+            <p className="mt-1 text-xs text-muted">
+              Export {formatDateTime(parsed.exportedAt)} · format v{parsed.schemaVersion}
+              {parsed.scriptVersion ? ` · skripta ${parsed.scriptVersion}` : ''} · {c.total.toLocaleString('sl-SI')} vnosov · pregled v {loaded.parseMs} ms
+            </p>
+          </div>
+        </div>
+        <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
+          <Stat label="Novi" value={c.added} tone="text-accent" />
+          <Stat label="Odstranjeni" value={c.removed} tone={c.removed ? 'text-delete' : ''} />
+          <Stat label="Vrnjeni" value={c.returned} />
+          <Stat label="Spremenjeni" value={c.changed} />
+          <Stat label="Nespremenjeni" value={c.unchanged} />
+          <Stat label="Neveljavni" value={c.invalid} tone={c.invalid ? 'text-maybe' : ''} />
+          <Stat label="Podvojeni" value={c.duplicates} tone={c.duplicates ? 'text-maybe' : ''} />
+        </div>
+        <p className="mt-3 text-sm text-muted">
+          Ohranjeno: {preview.preserved.decisions} odločitev, {preview.preserved.tags} z oznakami, {preview.preserved.notes} z opombami, {preview.preserved.protected} zaščitenih. Uvoz
+          teh nikoli ne spremeni. Po uvozu bo na seznamu {c.presentAfter.toLocaleString('sl-SI')} videov (prej {c.presentBefore.toLocaleString('sl-SI')}).
+        </p>
+      </Card>
+
+      {preview.warnings.length ? (
+        <div className="space-y-2">
+          {preview.warnings.map((w) => (
+            <Alert key={w.code} tone={w.serious ? 'warning' : 'info'} title={w.message} />
+          ))}
+          {serious.length ? (
+            <label className="flex min-h-11 items-center gap-3 rounded-lg border border-maybe/50 px-3 text-sm">
+              <input type="checkbox" className="size-5 accent-[var(--accent)]" checked={acknowledged} onChange={(e) => setAcknowledged(e.target.checked)} />
+              Razumem opozorila in želim vseeno uvoziti.
+            </label>
+          ) : null}
+        </div>
+      ) : null}
+
+      <Card className="p-4">
+        <Segmented<Tab>
+          label="Seznam sprememb"
+          value={tab}
+          onChange={setTab}
+          className="flex-wrap"
+          options={[
+            { value: 'added', label: `Novi ${c.added}` },
+            { value: 'removed', label: `Odstranjeni ${c.removed}` },
+            { value: 'returned', label: `Vrnjeni ${c.returned}` },
+            { value: 'changed', label: `Spremenjeni ${c.changed}` },
+            { value: 'invalid', label: `Neveljavni ${c.invalid + c.duplicates}` },
+          ]}
+        />
+        <ul className="mt-3 max-h-80 divide-y divide-border overflow-y-auto text-sm">
+          {items.slice(0, LIST_LIMIT).map((it) => (
+            <li key={it.id + it.title} className="py-2">
+              <p className="truncate font-medium">{it.title || <span className="text-muted">(brez naslova)</span>}</p>
+              <p className="truncate text-xs text-muted">
+                {it.id} · {it.detail}
+              </p>
+            </li>
+          ))}
+          {!items.length ? <li className="py-2 text-muted">Nič.</li> : null}
+          {items.length > LIST_LIMIT ? <li className="py-2 text-xs text-muted">… in še {(items.length - LIST_LIMIT).toLocaleString('sl-SI')}</li> : null}
+        </ul>
+      </Card>
+
+      {busy === 'committing' && progress ? <Progress value={progress.done} max={progress.total} label="Pošiljam (potrditev v eni transakciji na koncu)" /> : null}
+
+      <div className="flex flex-wrap gap-2">
+        <Button onClick={onCommit} disabled={!canCommit}>
+          {busy === 'committing' ? 'Potrjujem …' : `Potrdi uvoz (${c.valid.toLocaleString('sl-SI')})`}
+        </Button>
+        <Button variant="secondary" onClick={onCancel} disabled={busy !== null}>
+          Prekliči
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+const FIELD_LABELS: Record<string, string> = {
+  title: 'naslov',
+  channel: 'kanal',
+  channel_name: 'ime kanala',
+  duration_s: 'trajanje (s)',
+  is_unavailable: 'nedostopen',
+};

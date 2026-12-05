@@ -141,6 +141,80 @@ describe('RPC access', () => {
     expect(stranger).toMatchObject({ videos_present: 2, undecided: 1, marked_delete: 1, pending_imports: 0 });
   });
 
+  /** Every public RPC with a call that is valid apart from authentication. Add new RPCs here. */
+  const RPC_CALLS: Record<string, string> = {
+    get_overview: 'select public.get_overview()',
+    get_videos: 'select public.get_videos()',
+    get_backup_tables: 'select public.get_backup_tables()',
+    begin_import: `select public.begin_import(gen_random_uuid(), '{"item_count":1,"schema_version":1,"exported_at":"2026-12-01T00:00:00Z"}')`,
+    stage_import_items: `select public.stage_import_items(gen_random_uuid(), 0, '[{"video_id":"abcdefghijk"}]')`,
+    discard_import: 'select public.discard_import(gen_random_uuid())',
+    commit_import: 'select public.commit_import(gen_random_uuid(), null)',
+    apply_decisions: `select public.apply_decisions(gen_random_uuid(), 'x', '[{"video_id":"ownerextra1","expected_version":1,"patch":{"decision":"delete"}}]')`,
+    undo_action: 'select public.undo_action(gen_random_uuid(), gen_random_uuid())',
+    create_cleanup_draft: 'select public.create_cleanup_draft(gen_random_uuid())',
+    update_cleanup_draft: `select public.update_cleanup_draft('${OWNER_RUN}', '{}')`,
+    approve_cleanup_run: `select public.approve_cleanup_run('${OWNER_RUN}', 1)`,
+    mark_cleanup_exported: `select public.mark_cleanup_exported('${OWNER_RUN}')`,
+    cancel_cleanup_run: `select public.cancel_cleanup_run('${OWNER_RUN}')`,
+    commit_reconciliation: `select public.commit_reconciliation(gen_random_uuid(), '${OWNER_RUN}', '{}', '{}', '{}', '{}')`,
+    restore_backup: `select public.restore_backup('{}', 'empty')`,
+  };
+  /** Read-only invoker functions: RLS filters them instead of require_user(). */
+  const RLS_READS = new Set(['get_videos', 'get_backup_tables']);
+
+  it('the RPC matrix lists every function in public', async () => {
+    const res = await db.query<{ name: string }>(`
+      select p.proname as name from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'public' order by 1`);
+    expect(res.rows.map((r) => r.name)).toEqual(Object.keys(RPC_CALLS).sort());
+  });
+
+  for (const [name, sql] of Object.entries(RPC_CALLS)) {
+    it(`${name}: anon denied, no-sub rejected or empty`, async () => {
+      const anon = ACTORS[0]!;
+      const res = await asActor(db, anon, (tx) => tryQuery(tx, sql));
+      expect(res.ok).toBe(false);
+      if (!res.ok) expect(res.error).toMatch(/permission denied/);
+      const priv = await asActor(db, anon, (tx) => tryQuery(tx, sql.replace('public.', 'private.')));
+      if (!RLS_READS.has(name)) expect(priv.ok).toBe(false);
+
+      const ghost: Actor = { name: 'ghost', role: 'authenticated', sub: null };
+      const g = await asActor(db, ghost, (tx) => tryQuery(tx, sql));
+      if (RLS_READS.has(name)) expect(g.ok).toBe(true);
+      else {
+        expect(g.ok).toBe(false);
+        if (!g.ok) expect(g.error).toMatch(/not authenticated/);
+      }
+    });
+  }
+
+  it("the stranger's RPCs never touch the owner's data", async () => {
+    const stranger = ACTORS[1]!;
+    const before = await db.query('select video_id, decision, version from public.videos order by 1');
+    const tries = [
+      RPC_CALLS.apply_decisions!,
+      RPC_CALLS.approve_cleanup_run!,
+      RPC_CALLS.mark_cleanup_exported!,
+      RPC_CALLS.cancel_cleanup_run!,
+      RPC_CALLS.commit_reconciliation!,
+      RPC_CALLS.update_cleanup_draft!,
+    ];
+    const runBefore = await db.query(`select status, video_ids from public.cleanup_runs where id = '${OWNER_RUN}'`);
+    // All attempts in one transaction, then look at the owner's rows before it is rolled back.
+    const seen = await asActor(db, stranger, async (tx) => {
+      for (const sql of tries) await tryQuery(tx, sql);
+      const reads = (await tx.query<{ v: { video_id: string }[] }>('select public.get_videos() as v')).rows[0]!.v;
+      await tx.exec('reset role');
+      const videos = await tx.query('select video_id, decision, version from public.videos order by 1');
+      const run = await tx.query(`select status, video_ids from public.cleanup_runs where id = '${OWNER_RUN}'`);
+      return { reads, videos: videos.rows, run: run.rows };
+    });
+    expect(seen.reads.every((v) => !v.video_id.startsWith('ownerextra'))).toBe(true);
+    expect(seen.videos).toEqual(before.rows);
+    expect(seen.run).toEqual(runBefore.rows);
+  });
+
   it('helper functions in private are not callable by clients', async () => {
     for (const actor of ACTORS) {
       const res = await asActor(db, actor, (tx) => tryQuery(tx, 'select private.require_user()'));

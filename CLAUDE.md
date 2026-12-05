@@ -31,14 +31,19 @@ npm run lint | typecheck | check
 node scripts/scan-build.mjs apps/web/dist
 node apps/web/scripts/make-icons.mjs   # ikone PWA
 ```
-Mock način (`dev:mock`): račun `test`, geslo `pravilno-geslo-123`; `window.__wlhMock.expireSession()` simulira potek seje.
+Mock način (`dev:mock`): račun `test`, geslo `pravilno-geslo-123`. Teče na PGlite v workerju (IndexedDB, isti migracije in RPC,
+deljeno med zavihki). `window.__wlhMock`: `expireSession()`, `setOffline(bool)`, `setLatency(ms)`, `fakeExport(n, {seed, startIndex, exportedAt})`,
+`resetData()`, `sql(q)`. Izven `--mode mock` je `mock-backend` zamenjan s `mock-backend.stub.ts` (PGlite ne sme v build).
+`packages/domain/src/userscript-compat.test.ts` bere staro skripto 0.9.0 (`WLH_USERSCRIPT` za drugo pot; brez nje se preskoči).
 
 ## Struktura
 ```
 apps/web/              Vite + React + TS (hash router, Tailwind v4, TanStack Query, cmdk, sonner, vite-plugin-pwa)
   src/lib/backend.ts   vmesnik do Supabasea (supabase-backend.ts / mock-backend.ts)
   src/auth/            AuthProvider (seja, prijava, odjava, potekla seja)
-  src/pages/           Novo, Triage, Čiščenje, Uvoz, Nastavitve, Prijava
+  src/lib/data.tsx     DataProvider: videi + čakalna vrsta odločitev (decision-queue.ts: optimistično, spori, brez povezave, razveljavitev)
+  src/lib/api.ts       tipi in klici RPC
+  src/pages/           Novo, Triage, Čiščenje, Uvoz, Zgodovina, Nastavitve, Prijava
 packages/domain/       čiste funkcije + zod (brez Reacta/Supabasea)
 supabase/migrations/   SQL shema, RLS, RPC
 supabase/tests/        PGlite testi (harness.ts posnema auth.uid(), vloge in privzete pravice Supabasea)

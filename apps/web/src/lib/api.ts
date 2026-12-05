@@ -1,0 +1,151 @@
+import type { DecisionPatch, ImportPreview, ParsedExport, VideoRow } from '@wlh/domain';
+import { chunk, IMPORT_CHUNK_SIZE } from '@wlh/domain';
+import { BackendError, isNetworkError, type Backend, type Overview } from './backend';
+
+export type ImportRecord = {
+  id: string;
+  request_id: string | null;
+  source: 'userscript' | 'file';
+  status: 'pending' | 'committed' | 'rejected';
+  fingerprint: string | null;
+  schema_version: number | null;
+  exported_at: string | null;
+  item_count: number;
+  counts: Partial<Record<'total' | 'added' | 'removed' | 'returned' | 'changed' | 'unchanged' | 'present_after', number>> & { reason?: string };
+  warnings: { code: string; message: string }[];
+  created_at: string;
+  committed_at: string | null;
+};
+
+export type ServerUserState = { decision: VideoRow['decision']; protected: boolean; tags: string[]; note: string; version: number };
+
+export type ApplyResult = {
+  action_id: string;
+  applied: { video_id: string; version: number }[];
+  conflicts: { video_id: string; reason: 'version' | 'missing'; server: ServerUserState | null }[];
+  changed: number;
+  replayed: boolean;
+};
+
+export type UndoResult = {
+  status: 'undone' | 'already_undone';
+  restored: { video_id: string; version: number }[];
+  skipped: { video_id: string; server: ServerUserState | null }[];
+  action_id?: string;
+};
+
+export type ActionRecord = {
+  id: string;
+  request_id: string | null;
+  action: string;
+  payload: { count?: number; undo_of?: string; items?: { video_id: string }[] };
+  created_at: string;
+  undone_at: string | null;
+};
+
+export type CleanupRun = {
+  id: string;
+  status: 'draft' | 'approved' | 'executing' | 'reconciled' | 'cancelled';
+  video_ids: string[];
+  created_at: string;
+  approved_at: string | null;
+  exported_at: string | null;
+  reconciled_at: string | null;
+};
+
+export type ReconciliationRecord = {
+  id: string;
+  cleanup_run_id: string;
+  confirmed_removed: string[];
+  still_present: string[];
+  protected_missing: string[];
+  report: { marked_absent?: number; runId?: string | null };
+  created_at: string;
+};
+
+export type SavedView = { id: string; name: string; filters: unknown; is_default: boolean; created_at: string };
+
+export const getOverview = (b: Backend) => b.rpc<Overview>('get_overview');
+export const getVideos = (b: Backend) => b.rpc<VideoRow[]>('get_videos');
+export const listImports = (b: Backend, limit = 30) =>
+  b.select<ImportRecord>('imports', { order: { column: 'created_at', ascending: false }, limit });
+export const listActions = (b: Backend, limit = 200) =>
+  b.select<ActionRecord>('action_log', { columns: 'id, request_id, action, created_at, undone_at, payload', order: { column: 'created_at', ascending: false }, limit });
+export const listCleanupRuns = (b: Backend, limit = 20) =>
+  b.select<CleanupRun>('cleanup_runs', { order: { column: 'created_at', ascending: false }, limit });
+export const listReconciliations = (b: Backend, limit = 20) =>
+  b.select<ReconciliationRecord>('reconciliations', { order: { column: 'created_at', ascending: false }, limit });
+export const listSavedViews = (b: Backend) => b.select<SavedView>('saved_views', { order: { column: 'name', ascending: true } });
+
+export const applyDecisions = (b: Backend, requestId: string, label: string, changes: { video_id: string; expected_version: number; patch: DecisionPatch }[]) =>
+  b.rpc<ApplyResult>('apply_decisions', { p_request_id: requestId, p_action: label.slice(0, 200), p_changes: changes });
+
+export const undoAction = (b: Backend, requestId: string, target: string) => b.rpc<UndoResult>('undo_action', { p_request_id: requestId, p_action: target });
+
+/** Retries an idempotent call while the connection is down (stage/commit are safe to repeat). */
+async function withRetry<T>(fn: () => Promise<T>, attempts = 5): Promise<T> {
+  let wait = 800;
+  for (let i = 1; ; i++) {
+    try {
+      return await fn();
+    } catch (e) {
+      if (!isNetworkError(e) || i >= attempts) throw e;
+      await new Promise((r) => setTimeout(r, wait));
+      wait = Math.min(wait * 2, 8000);
+    }
+  }
+}
+
+export type CommitImportResult = {
+  status: 'committed' | 'rejected';
+  import_id: string;
+  reason?: string;
+  replayed: boolean;
+} & Partial<Record<'added' | 'removed' | 'returned' | 'changed' | 'unchanged' | 'present_after' | 'total', number>>;
+
+/**
+ * Stages the preview rows in chunks and commits them in one server transaction.
+ * `requestId` is fixed per preview: pressing "Potrdi" twice resumes the same import.
+ */
+export async function runImport(
+  b: Backend,
+  requestId: string,
+  parsed: ParsedExport,
+  preview: ImportPreview,
+  onProgress: (done: number, total: number) => void,
+): Promise<CommitImportResult> {
+  const begin = await withRetry(() =>
+    b.rpc<{ import_id: string; status: string }>('begin_import', {
+      p_request_id: requestId,
+      p_meta: {
+        item_count: preview.rows.length,
+        schema_version: parsed.schemaVersion,
+        exported_at: parsed.exportedAt,
+        fingerprint: preview.fingerprint,
+        script_version: parsed.scriptVersion,
+        reported_total: parsed.reportedTotal,
+        warnings: preview.warnings.map((w) => ({ code: w.code, message: w.message })),
+      },
+    }),
+  );
+  if (begin.status === 'pending') {
+    const chunks = chunk(preview.rows, IMPORT_CHUNK_SIZE);
+    let done = 0;
+    onProgress(0, preview.rows.length);
+    for (let i = 0; i < chunks.length; i++) {
+      await withRetry(() => b.rpc('stage_import_items', { p_import_id: begin.import_id, p_chunk: i, p_items: chunks[i] }));
+      done += chunks[i]!.length;
+      onProgress(done, preview.rows.length);
+    }
+  }
+  return withRetry(() => b.rpc<CommitImportResult>('commit_import', { p_import_id: begin.import_id, p_baseline_import_id: preview.baselineImportId }));
+}
+
+export function describeError(e: unknown): string {
+  if (e instanceof BackendError) {
+    if (e.kind === 'network') return 'Ni povezave s strežnikom. Poskusi znova, ko bo povezava spet delovala.';
+    if (e.kind === 'auth') return 'Seja je potekla. Prijavi se znova.';
+    return `Strežnik je zavrnil zahtevo: ${e.message}`;
+  }
+  return e instanceof Error ? e.message : String(e);
+}

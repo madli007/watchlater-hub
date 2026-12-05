@@ -1,7 +1,10 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "types": []
+    "types": [],
+    "lib": ["ES2023", "DOM"]
   },
-  "include": ["src"]
+  "include": ["src"],
+  // Needs Node (reads the old userscript from disk); checked by tsconfig.node-tests.json.
+  "exclude": ["src/userscript-compat.test.ts"]
 }

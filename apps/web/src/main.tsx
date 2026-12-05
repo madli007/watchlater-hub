@@ -8,10 +8,10 @@ import { AuthProvider } from './auth/AuthProvider';
 import { AppLayout } from './components/AppLayout';
 import { ConfigError } from './components/ConfigError';
 import { RequireAuth } from './components/RequireAuth';
+import { Spinner } from './components/ui';
 import { UpdatePrompt } from './components/UpdatePrompt';
 import { createBackend } from './lib/config';
 import { InboxPage } from './pages/InboxPage';
-import { CleanupPage, ImportPage, TriagePage } from './pages/EmptyPages';
 import { LoginPage } from './pages/LoginPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { applyInitialTheme, ThemeProvider, useTheme } from './theme';
@@ -30,6 +30,12 @@ const router = createHashRouter([
   { path: '/prijava', element: <LoginPage /> },
   {
     path: '/',
+    // Shown while a lazy page loads on the first visit.
+    hydrateFallbackElement: (
+      <div className="flex min-h-full items-center justify-center">
+        <Spinner label="Nalaganje …" />
+      </div>
+    ),
     element: (
       <RequireAuth>
         <AppLayout />
@@ -38,9 +44,11 @@ const router = createHashRouter([
     children: [
       { index: true, element: <Navigate to="/novo" replace /> },
       { path: 'novo', element: <InboxPage /> },
-      { path: 'triage', element: <TriagePage /> },
-      { path: 'ciscenje', element: <CleanupPage /> },
-      { path: 'uvoz', element: <ImportPage /> },
+      // Larger pages load on first visit.
+      { path: 'triage', lazy: async () => ({ Component: (await import('./pages/TriagePage')).TriagePage }) },
+      { path: 'ciscenje', lazy: async () => ({ Component: (await import('./pages/CleanupPage')).CleanupPage }) },
+      { path: 'uvoz', lazy: async () => ({ Component: (await import('./pages/ImportPage')).ImportPage }) },
+      { path: 'zgodovina', lazy: async () => ({ Component: (await import('./pages/HistoryPage')).HistoryPage }) },
       { path: 'nastavitve', element: <SettingsPage /> },
       { path: '*', element: <Navigate to="/novo" replace /> },
     ],

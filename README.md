@@ -36,7 +36,7 @@ npm run dev:mock     # brez Supabasea: račun "test", geslo "pravilno-geslo-123"
 
 ## Nastavitev Supabase (enkrat)
 
-Projekt: `watchlater-hub` (eu-central-1). Migracije so v `supabase/migrations/` (prva je že nameščena).
+Projekt: `watchlater-hub` (eu-central-1). Migracije so v `supabase/migrations/`; vsako novo namesti po vrsti (*SQL Editor* ali konektor), preden objaviš kodo, ki jo potrebuje.
 
 1. *Authentication → Sign In / Providers*: **Allow new users to sign up = off**; *Email*: **Confirm email = off**.
 2. *Authentication → Sign In / Providers → Email* (klik na ponudnika Email): *Minimum password length* = **16**, *Password requirements* = male + velike črke + številke → *Save*.

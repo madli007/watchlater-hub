@@ -23,6 +23,7 @@ const decodeJwtPayload = (token) => {
 };
 
 for (const file of walk(root)) {
+  if (/pglite|initdb/i.test(file)) problems.push(`${file}: PGlite (mock backend) in build`);
   if (!/\.(js|html|css|json|webmanifest|map|txt)$/.test(file)) continue;
   const text = readFileSync(file, 'utf8');
   // New-style secret keys

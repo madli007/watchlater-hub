@@ -1,8 +1,10 @@
-import { LogOut, Monitor, Moon, ShieldOff, Sun } from 'lucide-react';
+import { History, LogOut, Monitor, Moon, ShieldOff, Sun } from 'lucide-react';
 import { useState } from 'react';
+import { Link } from 'react-router';
 import { toast } from 'sonner';
 import { emailToUsername } from '@wlh/domain';
 import { useAuth } from '@/auth/AuthProvider';
+import { BackupCard } from '@/components/BackupCard';
 import { Button, Card, PageHeader } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import { useTheme, type ThemePreference } from '@/theme';
@@ -65,6 +67,16 @@ export function SettingsPage() {
               </button>
             ))}
           </div>
+        </Card>
+
+        <BackupCard />
+
+        <Card className="p-5">
+          <h2 className="font-semibold">Zgodovina dejanj</h2>
+          <p className="mt-1 text-sm text-muted">Vse odločitve z možnostjo razveljavitve.</p>
+          <Link to="/zgodovina" className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-lg border border-border px-4 text-sm font-medium hover:bg-surface-2">
+            <History className="size-4" aria-hidden /> Odpri zgodovino
+          </Link>
         </Card>
 
         <Card className="p-5 text-sm text-muted">

@@ -3,11 +3,72 @@
 ## Načrt
 
 - [x] **01 osnova** — repo, baza z RLS, prijava (brez 2FA), ogrodje UI, PWA, objava, varnostne kopije
-- [ ] **02 uvoz in triage** — domena, uvoz s predogledom, triage (računalnik + telefon), razveljavitev, čiščenje
+- [x] **02 uvoz in triage** — domena, uvoz s predogledom, triage (računalnik + telefon), razveljavitev, čiščenje
 - [ ] **03** — nova skripta, pošiljanje v hub, brisanje in potrditev
 - [ ] **04** — pravila, serije, statistika, plani, nove funkcije
 
 ## Dnevnik
+
+### 2026-12-05 — prompt 02
+
+- **Domena** (`packages/domain`): export v1 (skripta 0.9.0) in v2 → ena oblika; ocena datuma objave = `exportedAt` − starost
+  (SL/EN, sredina enote, nikoli `Date.now()`), neprepoznano ostane `null` z izvirnim besedilom; ključ kanala `UC…`, sicer handle;
+  prstni odtis, neveljavni in podvojeni, novi/odstranjeni/vrnjeni/spremenjeni, opozorila (≥ 35 % odstranjenih, manjka glede na
+  `reportedTotal`, isti uvoz, starejši od zadnjega); filtri v URL-ju, razvrščanje, načrt čiščenja, poročilo skripte, kopija (JSON).
+- **Baza:** migracija `20261205200000_import_triage.sql` (**še ni nameščena** na pravi projekt). RPC: `begin_import`,
+  `stage_import_items` (kosi po 2.000, največ 5.000), `commit_import` (ena transakcija, preverjanje izhodišča, advisory lock,
+  ponovljiv), `discard_import`, `apply_decisions` (`version`, spori, ID ukaza), `undo_action` (tudi skupna dejanja, preskoči
+  medtem spremenjene), `create/update/approve/mark_exported/cancel` za načrt čiščenja, `commit_reconciliation`, `restore_backup`,
+  `get_videos`, `get_backup_tables`. `version` se poveča samo ob spremembi uporabnikovega stanja (uvoz ne povzroči lažnih sporov).
+  Odobren načrt zamrzne sprožilec. Vse v matriki `access.test.ts`.
+- **UI:** Uvoz (spust/izbira → pregled → potrditev s potrditvijo opozoril), Triage (virtualiziran seznam, dve gostoti, podrobnosti
+  s predvajalnikom youtube-nocookie na klik, bližnjice `j k 1 2 3 0 p z ? /`, filtri v URL-ju, shranjeni pogledi s privzetim,
+  Shift-razpon, »vse najdeno«, potrditev nad 50 za brisanje), Novo (en video naenkrat: novi / najstarejši / kanal / pogled,
+  povzetek seje, položaj v `sessionStorage`), telefon (poteg desno/levo/gor, rob 24 px pusti sistemsko »nazaj«, `touch-pan-y`,
+  dolg pritisk izbere, filtri v spodnjem listu), Zgodovina (razveljavitev), Čiščenje, kopija v Nastavitvah, stanje shranjevanja
+  (»Vse shranjeno« / »Brez povezave — N neshranjenih« / potekla seja), okno za spore (»Obdrži s strežnika« / »Uporabi moje«).
+- **Mock** teče na PGlite v Web Workerju (IndexedDB, deljeno med zavihki) z istimi migracijami → isti RPC kot pravi projekt.
+  V produkcijski build ne pride (alias na `mock-backend.stub.ts`; `scan-build` zdaj zavrne tudi datoteke PGlite).
+- **Skripta 0.9.0:** `userscript-compat.test.ts` naloži pravo skripto (samo branje) in preveri: naša datoteka → način
+  `scoped`/`delete-explicit`, brišejo se samo videi iz načrta, obdrži/mogoče/zaščiteni so zaščiteni; poročilo skripte
+  (`delete-reconciliation-report`) se pravilno prebere. Test se preskoči, če skripte ni (CI).
+- Razdelitev kode: Triage, Uvoz, Čiščenje, Zgodovina se naložijo ob prvem obisku. Glavni JS 893 kB (265 kB gzip).
+
+**Popravljeno staro obnašanje** (stari hub, `D:\Git\youtube-watchlater-hub`):
+- enote so se ujemale po predponi (»1.2M« je bilo prebrano kot minute); zdaj samo cele besede;
+- »12.345 ogledov« je bilo 12; brez pripone so ločila tisočice;
+- starost se je računala od `Date.now()` namesto od `exportedAt` (stari uvozi so dobili napačne datume);
+- videi brez naslova / nedostopni so bili zavrženi kot neveljavni in so zato izgledali »odstranjeni«; zdaj ostanejo kot nedostopni;
+- sprejet je bil katerikoli `videoId`; zdaj samo 11 znakov (baza drugače zavrne cel uvoz);
+- seznam brez `exportedAt` (gol array) se ne uvozi več — brez datuma ni ocene objave ne vrstnega reda uvozov.
+
+**Meritve** (izmišljeni podatki, ta računalnik):
+
+| | 5.000 | 20.000 |
+|---|---|---|
+| PGlite (Node), `commit_import` prvi / drugi (razlike) | — | 1,17 s / 1,75 s |
+| Brskalnik (mock, PGlite v workerju): pregled | 0,5 s | 1,0 s (9,7 MB) |
+| Brskalnik: potrditev uvoza | 1,8–1,9 s | 4,3–4,5 s |
+| Filtriranje (iskanje, brez predpomnilnika v testu / v brskalniku) | < 100 ms (test) / 0,1–0,5 ms | 0,7–2,7 ms |
+| Obnovitev kopije v prazen račun | 0,5 s (5.300) | — |
+
+Prvi prikaz Triage po kliku ~0,85–1 s in drsenje (p50 32 ms, p95 46 ms, 2 sličici > 50 ms pri 48.000 px) sta bila izmerjena,
+ko je bil panel brskalnika skrit (`requestAnimationFrame` dušen) — samo okvirno.
+
+**Preverjeno v brskalniku (mock):** celoten krog uvoz 5k → triage s tipkovnico → razveljavitev → skupno »izbriši« 996 s potrditvijo
+→ zaščita → drugi uvoz (300 novih / 300 odstranjenih / 4.700 nespremenjenih, odločitve ohranjene) → Novo (seja, razveljavitev vrne
+na isti video) → osnutek (2 izločena) → odobritev → datoteka za skripto (1.012 delete + 773 keep) → opozorilo o spremembi po odobritvi
+→ poročilo skripte (1.000 potrjenih, 12 še prisotnih, 1 manjkajoč zaščiten) → potrditev. Dva zavihka s sporom (okno, »Uporabi moje«
+zmaga z novo `version`). Brez povezave: »Brez povezave — 2 neshranjenih«, opozorilo ob zapiranju, po povezavi shranjeno.
+Potekla seja med neshranjenimi spremembami → prijava pokaže »Neshranjene spremembe (1) se shranijo po prijavi« → po prijavi shranjeno.
+Kopija: prenos, zamenjava (zaklenjena do prenosa + potrditve) in prazen račun → enak `md5` stanja. 375×812 in 1280×800,
+svetla in temna tema, tipkovnica (fokusna obroba), sintetičen poteg (desno = obdrži, z roba se ne sproži). Konzola: samo 404
+sličic za izmišljene ID-je (pri pravih videih jih ni, pri izbrisanih se slika skrije).
+
+**Popravljeno med preverjanjem:** potekla seja je ob preusmeritvi na prijavo izgubila neshranjene odločitve (čakalna vrsta zdaj
+preživi prijavo); generator izmišljenih podatkov je pri zamiku dal vsem videom nove podatke (lažno »spremenjeni«); na telefonu so
+bili naslovi odrezani na ~10 znakov; stranska plošča pri 1.280 px je vzela pol širine (zdaj šele od 1.100 px, sicer list);
+razveljavitev v Novo ni vrnila na video; »1 sporov«/»1 videov« (slovenska dvojina/množina); PGlite je prišel v produkcijski build.
 
 ### 2026-12-05 — prompt 01
 
@@ -54,4 +115,10 @@
 - Minimalna dolžina gesla (16) — ni vidna v javnih nastavitvah, preveri v dashboardu.
 - Obnovitev iz prave kopije v novo bazo (postopek je preizkušen le na PGlite; prava kopija je zaenkrat prazna).
 - Namestitev PWA na pravem telefonu in obvestilo »Na voljo je nova različica« (potrebuje dve objavi).
-- Velikost JS: 784 kB (233 kB gzip). Sprejemljivo za zasebno aplikacijo; razdelitev kode v promptu 02, če bo treba.
+- Velikost JS: glavni del 893 kB (265 kB gzip), strani Triage/Uvoz/Čiščenje/Zgodovina ločeno. Sprejemljivo za zasebno aplikacijo.
+- **Prompt 02 na pravem projektu:** migracija `20261205200000_import_triage.sql` ni nameščena; uvoz 20k proti Supabaseu
+  (omejitev velikosti zahteve ~kosi po 2.000 ≈ 1 MB, `statement_timeout` 8 s za `commit_import` in `restore_backup`) ni izmerjen.
+- Dotik na pravem telefonu (poteg, dolg pritisk, sistemska kretnja »nazaj«, vrnitev iz aplikacije YouTube) — preverjeno samo s
+  sintetičnimi dogodki in emulacijo 375×812.
+- Pravi export in pravo poročilo skripte (testi in brskalnik uporabljajo izmišljene podatke; skladnost s skripto 0.9.0 preverja test s pravo kodo skripte).
+- Dve pravi napravi hkrati (spor je preverjen z dvema zavihkoma nad istim PGlite).

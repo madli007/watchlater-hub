@@ -1,6 +1,6 @@
 # Prompt 02: Watch Later Hub — uvoz in triage
 
-> **Stanje:** ⬜ čaka — predpogoj 01
+> **Stanje:** ✅ izvedeno 5. 12. 2026 (glej PROGRESS.md)
 
 Delovna mapa: `D:\Git\Brainstorm\watchlater-hub`. Najprej preberi `CLAUDE.md`, `PROGRESS.md` in `docs/nacrt.md`
 (poglavja 1, 4, 5.1, 5.4, 5.5, 6.3), nato **dejansko stanje kode**. Pravila iz prompta 01 veljajo naprej.

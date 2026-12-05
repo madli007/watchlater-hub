@@ -1,16 +1,31 @@
 import { Search } from 'lucide-react';
 import { useState } from 'react';
-import { NavLink, Outlet } from 'react-router';
+import { NavLink, Outlet, useLocation } from 'react-router';
 import { useAuth } from '@/auth/AuthProvider';
 import { emailToUsername } from '@wlh/domain';
 import { NAV_ITEMS } from '@/nav';
 import { cn } from '@/lib/utils';
+import { DataProvider } from '@/lib/data';
 import { CommandPalette } from './CommandPalette';
+import { ConflictDialog, SyncStatus } from './SyncStatus';
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 
 export function AppLayout() {
   const { session } = useAuth();
+  return (
+    <DataProvider key={session?.userId ?? 'none'}>
+      <Shell />
+    </DataProvider>
+  );
+}
+
+const WIDE = ['/triage', '/novo'];
+
+function Shell() {
+  const { session } = useAuth();
+  const { pathname } = useLocation();
+  const wide = WIDE.some((p) => pathname.startsWith(p));
   const [paletteOpen, setPaletteOpen] = useState(false);
 
   return (
@@ -58,10 +73,12 @@ export function AppLayout() {
             </NavLink>
           ))}
         </nav>
+        <SyncStatus className="border-t border-border px-5 py-3" />
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <main id="main" tabIndex={-1} className="mx-auto w-full max-w-5xl flex-1 px-4 pb-28 pt-[max(1.5rem,env(safe-area-inset-top))] outline-none md:px-8 md:pb-10 md:pt-10">
+        <SyncStatus className="justify-end px-4 pt-[max(0.5rem,env(safe-area-inset-top))] md:hidden" />
+        <main id="main" tabIndex={-1} className={cn('mx-auto w-full flex-1', wide ? 'max-w-[1600px]' : 'max-w-5xl', 'px-4 pb-28 pt-3 outline-none md:px-8 md:pb-10 md:pt-10')}>
           <Outlet />
         </main>
       </div>
@@ -72,7 +89,7 @@ export function AppLayout() {
         className="fixed inset-x-0 pb-[env(safe-area-inset-bottom)] bottom-0 z-30 border-t border-border bg-surface/95 backdrop-blur md:hidden"
       >
         <ul className="grid grid-cols-5">
-          {NAV_ITEMS.map((item) => (
+          {NAV_ITEMS.filter((i) => i.mobile !== false).map((item) => (
             <li key={item.to}>
               <NavLink
                 to={item.to}
@@ -91,6 +108,7 @@ export function AppLayout() {
         </ul>
       </nav>
 
+      <ConflictDialog />
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
     </div>
   );

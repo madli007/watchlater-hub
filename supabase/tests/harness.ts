@@ -13,30 +13,7 @@ export const STRANGER = '22222222-2222-4222-8222-222222222222';
  * roles, auth.users, auth.uid(), auth.jwt() and Supabase's default grants
  * (everything granted to anon/authenticated, which the migrations must revoke).
  */
-export const SUPABASE_STUB = `
-create role anon nologin noinherit;
-create role authenticated nologin noinherit;
-create role service_role nologin noinherit bypassrls;
-
-create schema auth;
-grant usage on schema auth to anon, authenticated, service_role;
-create table auth.users (id uuid primary key, email text unique);
-
-create function auth.jwt() returns jsonb language sql stable as $$
-  select coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb
-$$;
-create function auth.uid() returns uuid language sql stable as $$
-  select nullif(auth.jwt() ->> 'sub', '')::uuid
-$$;
-create function auth.role() returns text language sql stable as $$
-  select auth.jwt() ->> 'role'
-$$;
-
-grant usage on schema public to anon, authenticated, service_role;
-alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
-alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
-alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
-`;
+export const SUPABASE_STUB = readFileSync(fileURLToPath(new URL('./supabase-stub.sql', import.meta.url)), 'utf8');
 
 export function migrationFiles(): string[] {
   return readdirSync(migrationsDir)
@@ -107,6 +84,27 @@ export async function asActor<T>(db: PGlite, actor: Actor, fn: (tx: Transaction)
     .catch(() => undefined);
   if (error) throw error;
   return result as T;
+}
+
+/**
+ * Runs `fn` as an authenticated user in a transaction that is COMMITTED (for multi-step flows on a
+ * throw-away database). Errors roll back and are rethrown.
+ */
+export async function asUser<T>(db: PGlite, sub: string, fn: (tx: Transaction) => Promise<T>): Promise<T> {
+  return db.transaction(async (tx) => {
+    await tx.query(`select set_config('request.jwt.claims', $1, true)`, [JSON.stringify({ sub, role: 'authenticated' })]);
+    await tx.exec('set local role authenticated');
+    return fn(tx);
+  });
+}
+
+/** Calls `public.<fn>(...)` as the user and returns the single jsonb result. */
+export async function rpc<T = Record<string, unknown>>(db: PGlite, sub: string, fn: string, args: unknown[] = []): Promise<T> {
+  return asUser(db, sub, async (tx) => {
+    const placeholders = args.map((_, i) => `$${i + 1}`).join(', ');
+    const res = await tx.query<{ r: T }>(`select public.${fn}(${placeholders}) as r`, args.map((a) => (a !== null && typeof a === 'object' && !Array.isArray(a) ? JSON.stringify(a) : a)));
+    return res.rows[0]!.r;
+  });
 }
 
 export async function tryQuery(tx: Transaction, sql: string): Promise<{ ok: true; rows: number } | { ok: false; error: string }> {

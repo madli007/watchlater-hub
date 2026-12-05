@@ -2,11 +2,13 @@ import { useState, type FormEvent } from 'react';
 import { Navigate, useSearchParams } from 'react-router';
 import { LockKeyhole } from 'lucide-react';
 import { useAuth } from '@/auth/AuthProvider';
+import { unsavedCount } from '@/lib/data';
 import { Button, Card, Input, Label } from '@/components/ui';
 import { safeNext } from '@/lib/utils';
 
 export function LoginPage() {
   const { status, expired, signIn } = useAuth();
+  const pending = unsavedCount();
   const [params] = useSearchParams();
   const next = safeNext(params.get('next'));
   const [username, setUsername] = useState('');
@@ -44,6 +46,7 @@ export function LoginPage() {
         {expired ? (
           <p role="status" className="mb-4 rounded-lg bg-accent-soft px-3 py-2 text-sm">
             Seja je potekla. Prijavi se znova — vrneš se na isto stran.
+            {pending ? ` Neshranjene spremembe (${pending}) se shranijo po prijavi.` : ''}
           </p>
         ) : null}
 
