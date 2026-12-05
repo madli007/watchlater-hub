@@ -13,6 +13,10 @@ import { BackendError, type AuthEvent, type Backend, type SessionInfo } from './
  *   fakeExport(n, opts)      invented export (userscript 0.9.0 format) as a JSON string
  *   resetData()              delete everything of the test user
  *   sql(query)               run SQL as superuser (debugging)
+ *
+ * mockEdge() stands in for the Edge Functions (ingest, cleanup-plan): the same handlers as in
+ * supabase/functions, calling the RPCs as service_role. The lab page (lab/youtube.html) routes the
+ * userscript's GM_xmlhttpRequest here.
  */
 const STORAGE_KEY = 'wlh-mock-session';
 const USERS: Record<string, { id: string; password: string }> = {
@@ -147,6 +151,7 @@ export function createMockBackend(): Backend {
       await db.exec(`
         begin;
         set local wlh.allow_video_delete = 'on';
+        delete from public.ingest_items; delete from public.ingest_tokens;
         delete from public.reconciliations; delete from public.cleanup_runs; delete from public.action_log;
         delete from public.saved_views; delete from public.import_changes; delete from public.import_items;
         delete from public.videos; delete from public.imports;
@@ -240,4 +245,45 @@ export function createMockBackend(): Backend {
       await asUser((tx) => tx.query('delete from public.saved_views where id = $1', [id]));
     },
   };
+}
+
+const MOCK_ERRCODES: Record<string, string> = {
+  'invalid token': '28000',
+  'token scope does not allow this': '42501',
+  'too many requests': 'WLH29',
+};
+
+/** Response of a fake Edge Function call: same handlers and RPCs as production, without HTTP. */
+export async function mockEdge(req: { method: string; url: string; headers: Record<string, string>; body?: string }): Promise<{ status: number; text: string }> {
+  const { handleIngest, handleCleanupPlan, sha256Hex } = await import('../../../../supabase/functions/_shared/handlers');
+  const name = new URL(req.url, location.origin).pathname.match(/\/functions\/v1\/([a-z-]+)$/)?.[1];
+  const handler = name === 'ingest' ? handleIngest : name === 'cleanup-plan' ? handleCleanupPlan : null;
+  if (!handler) return { status: 404, text: JSON.stringify({ error: 'not found' }) };
+  await delay(80);
+  const db = await getDb();
+  const headers = new Map(Object.entries(req.headers).map(([k, v]) => [k.toLowerCase(), v]));
+  const rpc = async (fn: string, args: Record<string, unknown>) => {
+    const types = await signature(db, fn);
+    const names = Object.keys(args);
+    const sql = `select public.${fn}(${names.map((n, i) => `${n} => $${i + 1}::${types.get(n)}`).join(', ')}) as r`;
+    try {
+      const data = await db.transaction(async (tx) => {
+        await tx.query(`select set_config('request.jwt.claims', $1, true)`, [JSON.stringify({ role: 'service_role' })]);
+        await tx.exec('set local role service_role');
+        return (await tx.query<{ r: unknown }>(sql, names.map((n) => toParam(args[n], types.get(n)!)))).rows[0]!.r;
+      });
+      return { ok: true as const, data };
+    } catch (e) {
+      // PGliteWorker passes only the message across the worker boundary, not the SQLSTATE that
+      // PostgREST returns; restore it from the messages the ingest RPCs raise.
+      const message = (e as { message?: string }).message ?? String(e);
+      const code = (e as { code?: string }).code ?? MOCK_ERRCODES[message] ?? '22023';
+      return { ok: false as const, status: 400, code, message };
+    }
+  };
+  const res = await handler(
+    { method: req.method, header: (n: string) => headers.get(n.toLowerCase()) ?? null, text: async () => req.body ?? '' },
+    { rpc, sha256Hex, log: (m: string, d?: unknown) => console.warn('[mock edge]', m, d) },
+  );
+  return { status: res.status, text: JSON.stringify(res.body) };
 }

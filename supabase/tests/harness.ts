@@ -54,10 +54,14 @@ export async function seedOwner(db: PGlite | Transaction, owner: string, suffix 
     insert into public.action_log (owner_id, action) values ('${owner}', 'seed');
     insert into public.cleanup_runs (owner_id, id, video_ids) values ('${owner}', '${runId}', array['${vid(2)}']);
     insert into public.reconciliations (owner_id, cleanup_run_id) values ('${owner}', '${runId}');
+    insert into public.ingest_tokens (owner_id, name, token_hash, prefix, scopes)
+      values ('${owner}', 'Žeton ${suffix}', md5('${owner}') || md5('${suffix}'), 'wlh_test', array['ingest']);
+    insert into public.ingest_items (owner_id, import_id, chunk, items, item_count)
+      values ('${owner}', '${importId}', 0, '[{"videoId":"${vid(3)}"}]', 1);
   `);
 }
 
-export type Actor = { name: string; role: 'anon' | 'authenticated'; sub: string | null };
+export type Actor = { name: string; role: 'anon' | 'authenticated' | 'service_role'; sub: string | null };
 
 export const ACTORS: Actor[] = [
   { name: 'anon', role: 'anon', sub: null },
@@ -118,4 +122,51 @@ export async function tryQuery(tx: Transaction, sql: string): Promise<{ ok: true
     await tx.exec('rollback to savepoint t');
     return { ok: false, error: (e as Error).message };
   }
+}
+
+/** Calls `public.<fn>(...)` as service_role (what the Edge Functions do) in a committed transaction. */
+export async function serviceRpc<T = Record<string, unknown>>(db: PGlite, fn: string, args: unknown[] = []): Promise<T> {
+  return db.transaction(async (tx) => {
+    await tx.query(`select set_config('request.jwt.claims', $1, true)`, [JSON.stringify({ role: 'service_role' })]);
+    await tx.exec('set local role service_role');
+    const placeholders = args.map((_, i) => `$${i + 1}`).join(', ');
+    const res = await tx.query<{ r: T }>(`select public.${fn}(${placeholders}) as r`, args.map((a) => (a !== null && typeof a === 'object' && !Array.isArray(a) ? JSON.stringify(a) : a)));
+    return res.rows[0]!.r;
+  });
+}
+
+/**
+ * The Edge Functions' `Rpc` (PostgREST with the service_role key), backed by PGlite: named arguments,
+ * cast to the parameter types like PostgREST does, errors with their SQLSTATE.
+ */
+export function pgliteServiceRpc(db: PGlite) {
+  return async (fn: string, args: Record<string, unknown>) => {
+    const sig = await db.query<{ names: string[]; types: string[] }>(
+      `select p.proargnames as names, array(select format_type(t, null) from unnest(p.proargtypes) as t) as types
+       from pg_proc p where p.proname = $1 and p.pronamespace = 'public'::regnamespace`,
+      [fn],
+    );
+    const row = sig.rows[0];
+    if (!row) return { ok: false as const, status: 404, code: 'PGRST202', message: 'function not found' };
+    const names = Object.keys(args);
+    const sql = `select public.${fn}(${names.map((n, i) => `${n} => $${i + 1}::${row.types[row.names.indexOf(n)]}`).join(', ')}) as r`;
+    const params = names.map((n) => {
+      const v = args[n];
+      const type = row.types[row.names.indexOf(n)]!;
+      if (v === null || v === undefined) return null;
+      if (type === 'jsonb') return JSON.stringify(v);
+      return v;
+    });
+    try {
+      const data = await db.transaction(async (tx) => {
+        await tx.query(`select set_config('request.jwt.claims', $1, true)`, [JSON.stringify({ role: 'service_role' })]);
+        await tx.exec('set local role service_role');
+        return (await tx.query<{ r: unknown }>(sql, params)).rows[0]!.r;
+      });
+      return { ok: true as const, data };
+    } catch (e) {
+      const err = e as { code?: string; message?: string };
+      return { ok: false as const, status: 400, code: err.code ?? null, message: err.message ?? String(e) };
+    }
+  };
 }

@@ -13,6 +13,13 @@ export default defineConfig({
       './apps/web',
       {
         test: {
+          name: 'userscript',
+          include: ['packages/userscript/test/**/*.test.ts'],
+          environment: 'jsdom',
+        },
+      },
+      {
+        test: {
           name: 'db',
           include: ['supabase/tests/**/*.test.ts'],
           environment: 'node',

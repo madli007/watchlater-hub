@@ -1,10 +1,10 @@
-import { Inbox, Play, Upload } from 'lucide-react';
+import { Download, Inbox, Play, Upload } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { channelOptions, compareVideos, DEFAULT_FILTERS, filterVideos, isFromLatestImport, normalizeFilters, type VideoRow } from '@wlh/domain';
 import { CardTriage, emptyStats, loadCardSession, saveCardSession, type CardSession } from '@/components/CardTriage';
 import { useSavedViews } from '@/components/filters';
-import { Button, Card, EmptyState, Label, PageHeader, Select, Spinner, Stat } from '@/components/ui';
+import { Button, Card, EmptyState, Label, PageHeader, Select, Spinner, Stat, formatDateTime } from '@/components/ui';
 import { useData, useOverview } from '@/lib/data';
 import { today } from '@/lib/hotkeys';
 
@@ -77,23 +77,57 @@ export function InboxPage() {
           Podatkov ni bilo mogoče naložiti. Preveri povezavo in osveži stran.
         </Card>
       ) : null}
+      {ov?.script_import ? (
+        <Card className="mb-4 flex flex-wrap items-center justify-between gap-3 border-accent/50 p-4" data-testid="script-import-banner">
+          <div>
+            <p className="font-semibold">Nov uvoz iz skripte čaka na pregled</p>
+            <p className="text-sm text-muted">
+              Export {formatDateTime(ov.script_import.exported_at)} · {ov.script_import.item_count.toLocaleString('sl-SI')} videov
+            </p>
+          </div>
+          <Button asChild>
+            <Link to="/uvoz">Preglej uvoz</Link>
+          </Button>
+        </Card>
+      ) : null}
+      {ov && ov.script_reports > 0 ? (
+        <Card className="mb-4 flex flex-wrap items-center justify-between gap-3 p-4">
+          <p className="font-semibold">Skripta je poslala poročilo o brisanju</p>
+          <Button asChild variant="secondary">
+            <Link to="/ciscenje">Na čiščenje</Link>
+          </Button>
+        </Card>
+      ) : null}
       {ov && !loading ? (
         ov.videos_present === 0 ? (
           <EmptyState
             icon={<Inbox className="size-6" />}
             title="Še ni nobenega videa"
             action={
-              <Button asChild>
-                <Link to="/uvoz">
-                  <Upload className="size-4" aria-hidden /> Na uvoz
-                </Link>
-              </Button>
+              <div className="flex flex-wrap justify-center gap-2">
+                <Button asChild>
+                  <Link to="/nastavitve">
+                    <Download className="size-4" aria-hidden /> Namesti skripto
+                  </Link>
+                </Button>
+                <Button asChild variant="secondary">
+                  <Link to="/uvoz">
+                    <Upload className="size-4" aria-hidden /> Uvoz datoteke
+                  </Link>
+                </Button>
+              </div>
             }
           >
-            <ol className="mt-2 list-decimal space-y-1 pl-5 text-left">
-              <li>Na YouTubu odpri Watch Later in s skripto naredi export.</li>
-              <li>Export uvozi tukaj (pregled pred potrditvijo).</li>
-              <li>Začni z odločanjem: obdrži, mogoče, izbriši.</li>
+            <ol className="mt-2 list-decimal space-y-1 pl-5 text-left" data-testid="onboarding">
+              <li>
+                <span className="font-medium text-text">Namesti skripto</span> in vanjo vpiši žeton (Nastavitve → Skripta).
+              </li>
+              <li>
+                <span className="font-medium text-text">Pošlji export:</span> na YouTubu odpri Poznejši ogled in v plošči skripte klikni »Naloži seznam« in »Pošlji v hub«, nato ga tu preglej in potrdi.
+              </li>
+              <li>
+                <span className="font-medium text-text">Začni triage:</span> obdrži, mogoče, izbriši.
+              </li>
             </ol>
           </EmptyState>
         ) : (

@@ -22,3 +22,11 @@ max_enrolled_factors = 0
 [auth.mfa.totp]
 enroll_enabled = false
 verify_enabled = false
+
+# Edge Functions for the userscript (prompt 03). Built from supabase/functions/_shared by
+# `npm run build:functions`. The token in x-wlh-token is not a JWT: the function checks it itself.
+[functions.ingest]
+verify_jwt = false
+
+[functions.cleanup-plan]
+verify_jwt = false

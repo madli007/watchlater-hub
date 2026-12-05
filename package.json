@@ -13,13 +13,14 @@
   "scripts": {
     "dev": "npm run dev -w @wlh/web",
     "dev:mock": "npm run dev:mock -w @wlh/web",
-    "build": "npm run build -w @wlh/web",
+    "build": "npm run build -w @wlh/web && npm run build:hub -w @wlh/userscript",
     "preview": "npm run preview -w @wlh/web",
-    "test": "vitest run --project domain --project web",
+    "test": "vitest run --project domain --project web --project userscript",
     "test:db": "vitest run --project db",
     "lint": "eslint .",
-    "typecheck": "tsc -p packages/domain --noEmit && tsc -p packages/domain/tsconfig.node-tests.json --noEmit && tsc -p apps/web --noEmit && tsc -p supabase/tests --noEmit",
-    "check": "npm run lint && npm run typecheck && npm run test && npm run test:db && npm run build"
+    "typecheck": "tsc -p packages/domain --noEmit && tsc -p packages/domain/tsconfig.node-tests.json --noEmit && tsc -p apps/web --noEmit && tsc -p supabase/tests --noEmit && tsc -p packages/userscript --noEmit",
+    "check": "npm run lint && npm run typecheck && npm run test && npm run test:db && npm run build",
+    "build:functions": "node scripts/build-functions.mjs"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.6.1",

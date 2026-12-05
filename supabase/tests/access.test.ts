@@ -31,6 +31,14 @@ const TABLES: Record<string, { insert: string; touch: string }> = {
     insert: `insert into public.reconciliations (owner_id, cleanup_run_id) values ('${OWNER}', '${OWNER_RUN}')`,
     touch: 'report',
   },
+  ingest_tokens: {
+    insert: `insert into public.ingest_tokens (owner_id, name, token_hash, prefix, scopes) values ('${OWNER}', 'x', repeat('c', 64), 'wlh_x', array['ingest'])`,
+    touch: 'name',
+  },
+  ingest_items: {
+    insert: `insert into public.ingest_items (owner_id, import_id, chunk, items, item_count) values ('${OWNER}', '${OWNER_IMPORT}', 7, '[]', 1)`,
+    touch: 'items',
+  },
 };
 
 /** What each actor is allowed to do with the OWNER's rows. */
@@ -159,15 +167,65 @@ describe('RPC access', () => {
     cancel_cleanup_run: `select public.cancel_cleanup_run('${OWNER_RUN}')`,
     commit_reconciliation: `select public.commit_reconciliation(gen_random_uuid(), '${OWNER_RUN}', '{}', '{}', '{}', '{}')`,
     restore_backup: `select public.restore_backup('{}', 'empty')`,
+    create_ingest_token: `select public.create_ingest_token('x', array['ingest'])`,
+    revoke_ingest_token: 'select public.revoke_ingest_token(gen_random_uuid())',
+    adopt_script_import: `select public.adopt_script_import(gen_random_uuid(), '{"item_count":1}')`,
+    discard_script_report: `select public.discard_script_report('${OWNER_RUN}')`,
+    get_ingest_tokens: 'select public.get_ingest_tokens()',
+    get_ingest_payload: `select public.get_ingest_payload('${OWNER_IMPORT}')`,
   };
   /** Read-only invoker functions: RLS filters them instead of require_user(). */
-  const RLS_READS = new Set(['get_videos', 'get_backup_tables']);
+  const RLS_READS = new Set(['get_videos', 'get_backup_tables', 'get_ingest_tokens', 'get_ingest_payload']);
+  /** Only for the Edge Functions (service_role); the owner comes from the token. */
+  const SERVICE_CALLS: Record<string, string> = {
+    ingest_begin: `select public.ingest_begin(repeat('a', 64), gen_random_uuid(), '{}')`,
+    ingest_stage: `select public.ingest_stage(repeat('a', 64), gen_random_uuid(), now(), 0, '[]')`,
+    ingest_finish: `select public.ingest_finish(repeat('a', 64), gen_random_uuid())`,
+    ingest_get_plan: `select public.ingest_get_plan(repeat('a', 64))`,
+    ingest_submit_report: `select public.ingest_submit_report(repeat('a', 64), gen_random_uuid(), gen_random_uuid(), '{}')`,
+  };
 
   it('the RPC matrix lists every function in public', async () => {
     const res = await db.query<{ name: string }>(`
       select p.proname as name from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname = 'public' order by 1`);
-    expect(res.rows.map((r) => r.name)).toEqual(Object.keys(RPC_CALLS).sort());
+    expect(res.rows.map((r) => r.name)).toEqual([...Object.keys(RPC_CALLS), ...Object.keys(SERVICE_CALLS)].sort());
+  });
+
+  for (const [name, sql] of Object.entries(SERVICE_CALLS)) {
+    it(`${name}: only service_role may call it (public and private)`, async () => {
+      for (const actor of [...ACTORS, { name: 'ghost', role: 'authenticated', sub: null } as Actor]) {
+        for (const q of [sql, sql.replace('public.', 'private.')]) {
+          const res = await asActor(db, actor, (tx) => tryQuery(tx, q));
+          expect(res.ok, `${actor.name}: ${q}`).toBe(false);
+          if (!res.ok) expect(res.error).toMatch(/permission denied/);
+        }
+      }
+      // service_role gets past the privilege check; the made-up token is then rejected.
+      const service: Actor = { name: 'service', role: 'service_role', sub: null };
+      for (const q of [sql, sql.replace('public.', 'private.')]) {
+        const res = await asActor(db, service, (tx) => tryQuery(tx, q));
+        expect(res.ok).toBe(false);
+        if (!res.ok) expect(res.error).toMatch(/invalid token/);
+      }
+    });
+  }
+
+  it('service_role cannot call the owner RPCs or private helpers', async () => {
+    const service: Actor = { name: 'service', role: 'service_role', sub: null };
+    for (const sql of ['select private.require_user()', 'select private.token_owner(null, null)', "select private.create_ingest_token('x', array['ingest'])", 'select private.get_overview()']) {
+      const res = await asActor(db, service, (tx) => tryQuery(tx, sql));
+      expect(res.ok, sql).toBe(false);
+      if (!res.ok) expect(res.error).toMatch(/permission denied/);
+    }
+  });
+
+  it('clients cannot read token hashes', async () => {
+    const owner = ACTORS[2]!;
+    const res = await asActor(db, owner, (tx) => tryQuery(tx, 'select token_hash from public.ingest_tokens'));
+    expect(res.ok).toBe(false);
+    const ok = await asActor(db, owner, (tx) => tryQuery(tx, 'select id, name, prefix, scopes from public.ingest_tokens'));
+    expect(ok).toEqual({ ok: true, rows: 1 });
   });
 
   for (const [name, sql] of Object.entries(RPC_CALLS)) {
@@ -243,6 +301,21 @@ describe('catalog guards (catch future migrations that forget something)', () =>
       select distinct table_name from information_schema.role_table_grants
       where grantee = 'authenticated' and table_schema = 'public' and privilege_type <> 'SELECT'`);
     expect(res.rows.map((r) => r.table_name)).toEqual(['saved_views']);
+  });
+
+  it('no ingest_* function is executable by authenticated', async () => {
+    const res = await db.query<{ fn: string }>(`
+      select p.oid::regprocedure::text as fn from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname in ('public', 'private') and p.proname like 'ingest%'
+        and has_function_privilege('authenticated', p.oid, 'execute')`);
+    expect(res.rows).toEqual([]);
+  });
+
+  it('service_role may only execute the ingest_* functions in private', async () => {
+    const res = await db.query<{ name: string }>(`
+      select distinct p.proname as name from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'private' and has_function_privilege('service_role', p.oid, 'execute') order by 1`);
+    expect(res.rows.map((r) => r.name)).toEqual(['ingest_begin', 'ingest_finish', 'ingest_get_plan', 'ingest_stage', 'ingest_submit_report']);
   });
 
   it('no function in public or private is executable by anon or PUBLIC', async () => {

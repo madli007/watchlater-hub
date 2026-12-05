@@ -84,6 +84,8 @@ export default defineConfig(({ mode }) => {
           // Static files only. Supabase responses are never cached (no runtimeCaching).
           globPatterns: ['**/*.{js,css,html,svg,png,woff2,webmanifest}'],
           navigateFallback: 'index.html',
+          // Opening the userscript must reach the network (Tampermonkey's install page), never the app shell.
+          navigateFallbackDenylist: [/\.user\.js$/],
           cleanupOutdatedCaches: true,
           runtimeCaching: [],
         },

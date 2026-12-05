@@ -5,7 +5,7 @@ import { useAuth } from '@/auth/AuthProvider';
 import { emailToUsername } from '@wlh/domain';
 import { NAV_ITEMS } from '@/nav';
 import { cn } from '@/lib/utils';
-import { DataProvider } from '@/lib/data';
+import { DataProvider, useOverview } from '@/lib/data';
 import { CommandPalette } from './CommandPalette';
 import { ConflictDialog, SyncStatus } from './SyncStatus';
 
@@ -27,6 +27,12 @@ function Shell() {
   const { pathname } = useLocation();
   const wide = WIDE.some((p) => pathname.startsWith(p));
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const overview = useOverview();
+  // Things the userscript sent that wait for the user in the hub.
+  const badges: Record<string, string | undefined> = {
+    '/uvoz': overview.data?.script_import ? 'Nov uvoz iz skripte čaka na pregled' : undefined,
+    '/ciscenje': overview.data?.script_reports ? 'Poročilo skripte čaka na potrditev' : undefined,
+  };
 
   return (
     <div className="flex min-h-full">
@@ -69,7 +75,10 @@ function Shell() {
               }
             >
               <item.icon className="size-4" aria-hidden />
-              {item.label}
+              <span className="flex-1">{item.label}</span>
+              {badges[item.to] ? (
+                <span className="size-2.5 rounded-full bg-accent" title={badges[item.to]} role="status" aria-label={badges[item.to]} data-testid={`badge-${item.to.slice(1)}`} />
+              ) : null}
             </NavLink>
           ))}
         </nav>
@@ -100,7 +109,10 @@ function Shell() {
                   )
                 }
               >
-                <item.icon className="size-5" aria-hidden />
+                <span className="relative">
+                  <item.icon className="size-5" aria-hidden />
+                  {badges[item.to] ? <span className="absolute -right-1 -top-1 size-2.5 rounded-full bg-accent" role="status" aria-label={badges[item.to]} /> : null}
+                </span>
                 {item.label}
               </NavLink>
             </li>

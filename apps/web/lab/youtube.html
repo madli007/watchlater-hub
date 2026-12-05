@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="sl-SI">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Laboratorij: lažni Poznejši ogled</title>
+    <style>
+      body { font: 14px/1.4 system-ui, sans-serif; margin: 0; padding: 16px 16px 16px 16px; max-width: 760px; }
+      #lab-bar { position: sticky; top: 0; z-index: 5; background: #fff8d6; border: 1px solid #e5c100; padding: 8px 12px; margin-bottom: 12px; border-radius: 8px; }
+      ytd-playlist-video-renderer { display: flex; align-items: center; gap: 12px; border-bottom: 1px solid #ddd; padding: 6px 0; }
+      ytd-playlist-video-renderer #content { display: flex; gap: 12px; flex: 1; min-width: 0; }
+      ytd-playlist-video-renderer h3 { margin: 0; font-size: 14px; }
+      ytd-thumbnail img { width: 96px; height: 54px; background: #ccc; display: block; }
+      ytd-continuation-item-renderer { display: block; height: 40px; }
+      #metadata-line span + span::before { content: ' • '; }
+      ytd-popup-container { position: fixed; right: 380px; top: 120px; background: #fff; border: 1px solid #999; box-shadow: 0 4px 16px #0003; z-index: 10; }
+      ytd-menu-service-item-renderer { display: block; padding: 8px 16px; cursor: pointer; }
+      ytd-menu-service-item-renderer:hover { background: #eee; }
+      form#captcha-form { position: fixed; inset: 40% 30%; background: #fdd; border: 2px solid red; padding: 24px; z-index: 20; }
+      form#captcha-form::after { content: 'CAPTCHA (lažna)'; }
+      tp-yt-paper-toast { position: fixed; left: 16px; bottom: 16px; background: #333; color: #fff; padding: 12px; z-index: 20; }
+    </style>
+  </head>
+  <body>
+    <div id="lab-bar">Laboratorij (samo <code>npm run dev:mock</code>): lažna stran YouTube + zgrajena skripta z GM_* nadomestki. Vsi podatki so izmišljeni.</div>
+    <script type="module" src="./youtube.ts"></script>
+  </body>
+</html>

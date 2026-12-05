@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { emailToUsername } from '@wlh/domain';
 import { useAuth } from '@/auth/AuthProvider';
 import { BackupCard } from '@/components/BackupCard';
+import { ScriptCard } from '@/components/ScriptCard';
 import { Button, Card, PageHeader } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import { useTheme, type ThemePreference } from '@/theme';
@@ -68,6 +69,8 @@ export function SettingsPage() {
             ))}
           </div>
         </Card>
+
+        <ScriptCard />
 
         <BackupCard />
 

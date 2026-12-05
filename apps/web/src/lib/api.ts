@@ -51,6 +51,21 @@ export type CleanupRun = {
   approved_at: string | null;
   exported_at: string | null;
   reconciled_at: string | null;
+  script_claimed_at: string | null;
+  script_report: unknown;
+  script_report_at: string | null;
+};
+
+export type IngestScope = 'ingest' | 'cleanup';
+
+export type IngestToken = {
+  id: string;
+  name: string;
+  prefix: string;
+  scopes: IngestScope[];
+  created_at: string;
+  last_used_at: string | null;
+  revoked_at: string | null;
 };
 
 export type ReconciliationRecord = {
@@ -139,6 +154,51 @@ export async function runImport(
     }
   }
   return withRetry(() => b.rpc<CommitImportResult>('commit_import', { p_import_id: begin.import_id, p_baseline_import_id: preview.baselineImportId }));
+}
+
+export const getIngestTokens = (b: Backend) => b.rpc<IngestToken[]>('get_ingest_tokens');
+/** The token itself is in the result exactly once; the server keeps only its hash. */
+export const createIngestToken = (b: Backend, name: string, scopes: IngestScope[]) =>
+  b.rpc<IngestToken & { token: string }>('create_ingest_token', { p_name: name, p_scopes: scopes });
+export const revokeIngestToken = (b: Backend, id: string) => b.rpc('revoke_ingest_token', { p_id: id });
+export const discardImport = (b: Backend, id: string) => b.rpc('discard_import', { p_import_id: id });
+export const discardScriptReport = (b: Backend, runId: string) => b.rpc('discard_script_report', { p_run_id: runId });
+
+export type ScriptPayload = {
+  import: ImportRecord & { reported_total: number | null; script_version: string | null; source_meta: { locale?: string; hidden_unavailable?: number } | null };
+  videos: unknown[];
+};
+export const getIngestPayload = (b: Backend, importId: string) => b.rpc<ScriptPayload | null>('get_ingest_payload', { p_import_id: importId });
+
+/** Script warnings that need the same "I understand" confirmation as serious preview warnings. */
+export const SERIOUS_SCRIPT_WARNINGS = new Set(['script_incomplete_load', 'script_missing']);
+
+/**
+ * Commits a reviewed userscript import: the hub stages its own preview rows into the waiting import
+ * (adopt → stage → commit), so the result is exactly what a file import would give.
+ */
+export async function runScriptImport(
+  b: Backend,
+  importId: string,
+  preview: ImportPreview,
+  warnings: { code: string; message: string }[],
+  onProgress: (done: number, total: number) => void,
+): Promise<CommitImportResult> {
+  await withRetry(() =>
+    b.rpc('adopt_script_import', {
+      p_import_id: importId,
+      p_meta: { item_count: preview.rows.length, fingerprint: preview.fingerprint, warnings: warnings.map((w) => ({ code: w.code, message: w.message })) },
+    }),
+  );
+  const chunks = chunk(preview.rows, IMPORT_CHUNK_SIZE);
+  let done = 0;
+  onProgress(0, preview.rows.length);
+  for (let i = 0; i < chunks.length; i++) {
+    await withRetry(() => b.rpc('stage_import_items', { p_import_id: importId, p_chunk: i, p_items: chunks[i] }));
+    done += chunks[i]!.length;
+    onProgress(done, preview.rows.length);
+  }
+  return withRetry(() => b.rpc<CommitImportResult>('commit_import', { p_import_id: importId, p_baseline_import_id: preview.baselineImportId }));
 }
 
 export function describeError(e: unknown): string {

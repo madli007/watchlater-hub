@@ -5,6 +5,9 @@ import { join } from 'node:path';
 
 const root = process.argv[2] ?? 'apps/web/dist';
 const problems = [];
+// The hub's dist must carry the userscript (Tampermonkey updates it from GitHub Pages).
+const requireUserscript = !process.argv.includes('--no-userscript');
+let userscripts = 0;
 
 function* walk(dir) {
   for (const name of readdirSync(dir)) {
@@ -38,7 +41,19 @@ for (const file of walk(root)) {
   // Mock backend must never ship
   if (text.includes('__wlhMock') || text.includes('pravilno-geslo-123')) problems.push(`${file}: mock backend in build`);
   if (file.endsWith('.map')) problems.push(`${file}: source map in build`);
+  // Userscript ingest tokens (wlh_ + 64 hex) are shown once in the hub and live only in Tampermonkey
+  for (const m of text.matchAll(/wlh_[0-9a-f]{64}/g)) problems.push(`${file}: ingest token ${m[0].slice(0, 12)}…`);
+  if (file.endsWith('.user.js')) {
+    userscripts += 1;
+    const header = text.match(/\/\/ ==UserScript==[\s\S]*?\/\/ ==\/UserScript==/)?.[0] ?? '';
+    if (!header) problems.push(`${file}: userscript without a header`);
+    for (const m of header.matchAll(/^\/\/ @connect\s+(\S+)/gm)) {
+      if (!/^[a-z0-9]+\.supabase\.co$/.test(m[1])) problems.push(`${file}: @connect ${m[1]} (only the Supabase project is allowed)`);
+    }
+    if (/localhost|__mock_supabase/.test(text)) problems.push(`${file}: mock hub URL in userscript`);
+  }
 }
+if (requireUserscript && !userscripts) problems.push(`${root}: watchlater-hub.user.js missing (npm run build builds it)`);
 
 if (problems.length) {
   console.error('Build scan FAILED:\n' + problems.map((p) => ' - ' + p).join('\n'));

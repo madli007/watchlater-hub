@@ -22,6 +22,11 @@ export type Overview = {
   latest_import_exported_at: string | null;
   latest_import_fingerprint: string | null;
   new_undecided: number;
+  /** A finished userscript export waiting for review (at most one). */
+  script_import: { id: string; exported_at: string | null; item_count: number; ready_at: string; script_version: string | null } | null;
+  /** Cleanup runs with a script report that is not yet confirmed. */
+  script_reports: number;
+  active_tokens: number;
 };
 
 /** Tables the client may read (RLS limits rows to the owner). */

@@ -56,6 +56,10 @@ const v1Video = z.object({
   isUnavailable: optBool,
 });
 
+/** Special duration overlays (no length): stored as a badge, never as 0 s. */
+export const DURATION_KINDS = ['LIVE', 'PREMIERE', 'SHORTS', 'UPCOMING'] as const;
+export type DurationKind = (typeof DURATION_KINDS)[number];
+
 /** Format v2 (docs/nacrt.md 6.3). */
 const v2Video = z.object({
   videoId: z.string(),
@@ -65,6 +69,7 @@ const v2Video = z.object({
   channelName: optStr,
   channelHandle: z.string().nullable().optional().catch(undefined),
   durationSeconds: optNum,
+  durationKind: z.enum(DURATION_KINDS).nullable().optional().catch(undefined),
   publishedText: optStr,
   publishedAtApprox: optStr,
   viewsText: optStr,
@@ -179,7 +184,7 @@ function fromV2(v: z.infer<typeof v2Video>, position: number, exportedAt: string
     channel_id: channelId,
     channel_name: nonEmpty(v.channelName, DB_LIMITS.channelName),
     channel_handle: handle ? truncate(handle, DB_LIMITS.channelHandle) : null,
-    duration_s: intOrNull(v.durationSeconds),
+    duration_s: v.durationKind ? null : intOrNull(v.durationSeconds),
     published_at_approx: range?.date ?? null,
     published_text: publishedText,
     view_count: intOrNull(v.viewCount) ?? parseViewCount(viewsText),
@@ -187,7 +192,7 @@ function fromV2(v: z.infer<typeof v2Video>, position: number, exportedAt: string
     thumbnail_url: safeThumbnail(v.thumbnailUrl),
     is_unavailable: Boolean(v.isUnavailable) || !title,
     watch_progress_pct: progress,
-    badges: cleanBadges(v.badges),
+    badges: cleanBadges(v.durationKind ? [v.durationKind, ...(v.badges ?? [])] : v.badges),
     published_range: range,
   };
 }
@@ -283,3 +288,54 @@ export function parseExportText(text: string): ParseResult {
   }
   return parseExport(json);
 }
+
+/** One video as the new userscript writes it (format v2). */
+export type ExportV2Video = {
+  videoId: string;
+  position?: number | null;
+  title?: string;
+  channelId?: string | null;
+  channelName?: string;
+  channelHandle?: string | null;
+  durationSeconds?: number | null;
+  durationKind?: DurationKind | null;
+  publishedText?: string;
+  publishedAtApprox?: string;
+  viewsText?: string;
+  viewCount?: number | null;
+  watchProgressPct?: number | null;
+  isUnavailable?: boolean;
+  badges?: string[];
+  thumbnailUrl?: string;
+};
+
+export type ExportV2 = {
+  schemaVersion: 2;
+  exportedAt: string;
+  source?: { script?: string; version?: string; method?: string; locale?: string };
+  reportedTotal?: number | null;
+  hiddenUnavailable?: number | null;
+  videos: ExportV2Video[];
+};
+
+/**
+ * Server-side check of one chunk sent by the userscript (Edge Function `ingest`): the same parser the hub
+ * uses, but strict — any invalid or duplicate entry rejects the chunk. Returns the normalized videos
+ * (unknown fields dropped) that the hub later parses again with parseExport().
+ */
+export function validateIngestChunk(exportedAt: string, videos: unknown): { ok: true; videos: ExportV2Video[] } | { ok: false; error: string } {
+  if (!Array.isArray(videos) || videos.length < 1 || videos.length > IMPORT_CHUNK_LIMIT) {
+    return { ok: false, error: `a chunk has 1 to ${IMPORT_CHUNK_LIMIT} videos` };
+  }
+  const parsed = parseExport({ schemaVersion: 2, exportedAt, videos });
+  if (!parsed.ok) return parsed;
+  if (parsed.data.invalid.length) {
+    const first = parsed.data.invalid[0]!;
+    return { ok: false, error: `invalid video at index ${first.index}: ${first.reason}` };
+  }
+  if (parsed.data.duplicates.length) return { ok: false, error: `duplicate videoId ${parsed.data.duplicates[0]}` };
+  return { ok: true, videos: videos.map((v) => ({ ...v2Video.parse(v), videoId: (v as { videoId: string }).videoId.trim() }) as ExportV2Video) };
+}
+
+/** Upper bound for one ingest chunk (the userscript sends 2.000 = IMPORT_CHUNK_SIZE). */
+export const IMPORT_CHUNK_LIMIT = 5000;

@@ -4,10 +4,55 @@
 
 - [x] **01 osnova** — repo, baza z RLS, prijava (brez 2FA), ogrodje UI, PWA, objava, varnostne kopije
 - [x] **02 uvoz in triage** — domena, uvoz s predogledom, triage (računalnik + telefon), razveljavitev, čiščenje
-- [ ] **03** — nova skripta, pošiljanje v hub, brisanje in potrditev
+- [x] **03 skripta in sinhronizacija** — nova skripta, žetoni, pošiljanje v hub, brisanje in poročilo (migracija in Edge Functions še niso nameščene)
 - [ ] **04** — pravila, serije, statistika, plani, nove funkcije
 
 ## Dnevnik
+
+### 2026-12-05 — prompt 03
+
+- **Baza:** migracija `20261205220000_userscript_sync.sql` (**še ni nameščena** na pravi projekt — čaka na potrditev).
+  `ingest_tokens` (samo SHA-256 in predpona; žeton `wlh_` + 64 hex iz dveh `gen_random_uuid` se pokaže enkrat),
+  `create_ingest_token` / `revoke_ingest_token` / `get_ingest_tokens`, obsega `ingest` in `cleanup`, največ 10 aktivnih,
+  120 zahtev/min na žeton, `last_used_at`. `ingest_items` hrani surov v2 izvoz, dokler ga hub ne pregleda; ob potrditvi ali
+  zavrnitvi ga sprožilec izbriše. `private.ingest_*` (begin/stage/finish/get_plan/submit_report) izvaja **samo `service_role`**;
+  `authenticated` in `anon` nimata dostopa. Hub: `get_ingest_payload` → isti `parseExport`/`buildImportPreview` kot pri datoteki
+  → `adopt_script_import` → `stage_import_items` → `commit_import`. Načrt za skripto vsebuje samo videe, ki so še prisotni,
+  še »izbriši« in niso zaščiteni (ostali so »umaknjeni«); poročilo skripte čaka na `commit_reconciliation` (ali `discard_script_report`),
+  naslednji dan (dnevna meja) lahko pride novo poročilo za isti načrt. `get_overview`: `script_import`, `script_reports`, `active_tokens`.
+  Opuščen nalaganje datoteke ne pobriše več pripravljenega uvoza iz skripte. Vse nove tabele in RPC v matriki `access.test.ts`
+  (+ `service_role` sme izvajati natanko 5 funkcij `private.ingest_*`, odjemalec ne vidi `token_hash`).
+- **Edge Functions** `ingest` (begin/chunk/finish) in `cleanup-plan` (GET načrt, POST poročilo): koda v
+  `supabase/functions/_shared/handlers.ts`, `verify_jwt = false`, žeton v glavi `x-wlh-token`, zod za telo, največ 6 MB,
+  brez CORS glav (skripta kliče z GM_xmlhttpRequest), napake brez notranjih podrobnosti (28000 → 401, 42501 → 403, WLH29 → 429).
+  `npm run build:functions` jih zapakira v en `index.ts` na funkcijo (brez npm odvisnosti ob namestitvi; v `.gitignore`).
+  `functions.test.ts`: 17 testov na PGlite (žetoni, obsegi, rate limit, celoten izvoz → pregled → potrditev, ponovitve,
+  izolacija tujcev, načrt, poročilo, zavrnitve).
+- **Skripta** `packages/userscript` (TypeScript, vite-plugin-monkey 8.1.1, ime »Watch Later Hub — skripta«, drug namespace kot
+  0.9.0): moduli extract/load/export/execute/reconcile/hub/ui; vsi selektorji v `selectors.ts`, preverjanje ob zagonu (prvih 10
+  vrstic mora imeti naslov, kanal, trajanje). `@connect` samo na projekt Supabase, `@updateURL` na GitHub Pages; build gre v
+  `apps/web/dist`, `scan-build` preveri tudi `.user.js` (brez žetona, brez mock URL-ja, `@connect` samo `*.supabase.co`).
+  Service worker ne prestreže `.user.js` (`navigateFallbackDenylist`), sicer bi klik »Namesti« odprl aplikacijo.
+  Format v2 dobi `durationKind` (LIVE/PREMIERE/SHORTS/UPCOMING → značka, trajanje prazno).
+- **Hub UI:** Nastavitve → Skripta (namestitev, žeton enkrat s kopiranjem, seznam s predpono in zadnjo uporabo, preklic s potrditvijo,
+  3 koraki); Uvoz in Novo »Nov uvoz iz skripte čaka na pregled« (Preglej / Zavrzi), pika v stranski vrstici pri Uvoz in Čiščenje;
+  Čiščenje: »odobren · čaka na skripto« → »Skripta je načrt prevzela …« → poročilo skripte s predogledom (Potrdi / Zavrzi);
+  datoteka 0.9.0 in poročilo iz datoteke sta pod »Rezerva«. Prazno stanje: 1. namesti skripto → 2. pošlji export → 3. triage.
+- **Testi skripte** (`packages/userscript/test`, jsdom, 37): izmišljena fixtura sl/en (navaden video, `UC…` in `@handle`, napredek,
+  V ŽIVO/SHORTS/UPCOMING, nedostopen, značka, »4.821 videoposnetkov«, »Skritih je 12 …«, novejša »view model« glava); lažni YouTube
+  (`src/testing/fake-youtube.ts`) z nadaljevanjem, menijem sl/en in napakami: napačen ID ob odprtem meniju → preskok, CAPTCHA in
+  »nenavaden promet« → ustavitev, meni se ne odpre → ustavitev, en ponovni poskus, dnevna meja → ustavitev in nadaljevanje naslednji
+  dan, dolg premor, pavza, cilj ni na seznamu → nikoli »izbrisan«; hubov parser sprejme izvoz in poročilo; odjemalec huba (kosi,
+  ponovitve ob 5xx/omrežju/429, 401 brez ponovitve).
+- **Preverjeno v brskalniku (mock):** nov laboratorij `apps/web/lab/youtube.html` (samo dev mock, ni v buildu) z zgrajeno skripto in
+  GM_* nadomestki → ustvarjen žeton → vpis v skripto → nalaganje 60 videov (3 strani) → »Pošlji v hub« → pasica na Novo in pika
+  pri Uvoz → pregled (60 novih, skripta 1.0.0) → potrditev (`source = userscript`, surov izvoz izbrisan, značka LIVE) → triage
+  (4 × izbriši) → osnutek → odobritev (»čaka na skripto«) → po odobritvi 1 video na »obdrži« → skripta dobi 3 + 1 zaščiten + 1
+  umaknjen → kopija seznama, `DELETE 3`, brisanje prek menija ⋮ → zaščiten ostane → poročilo (3/3) → poslano → hub: predogled
+  in potrditev (3 označeni kot odstranjeni, video 4 prisoten z »obdrži«). Preklican žeton: skripta takoj javi »Žeton ni veljaven
+  ali je preklican« (401, brez ponovnih poskusov). Teki po ponovnem nalaganju strani se obnovijo iz GM shrambe.
+- **Popravljeno med preverjanjem:** PGlite worker izgubi SQLSTATE napak, zato je mock edge vračal 500 in skripta je ponavljala
+  (mock zdaj kodo obnovi iz sporočila; pravi PostgREST jo vrne); besedila v hubu so omenjala gumbe, ki jih v skripti ni; »1 videov«.
 
 ### 2026-12-05 — prompt 02
 
@@ -119,6 +164,13 @@ razveljavitev v Novo ni vrnila na video; »1 sporov«/»1 videov« (slovenska dv
   keep-alive 200, pg_dump 17.12, `backups/daily/2026-12-05/` (schema z 8 tabelami, data, counts), commit v repo.
 
 ## Ni bilo preverjeno
+
+- **Migracija `userscript_sync` in Edge Functions na pravem projektu** — še niso nameščene (čaka na potrditev uporabnika).
+- **Skripta na pravem YouTubu in v pravem Tampermonkeyju** — preverjeno samo na izmišljenih straneh (jsdom in lab z GM_* nadomestki).
+  Selektorji za meni ⋮, oznake »Odstrani iz …«, glavo in opozorilo o skritih videih so iz 0.9.0 in fixtur, ne iz trenutnega YouTuba.
+  Ali YouTube ob počasnem brisanju pokaže CAPTCHA ali »nenavaden promet«, ni znano; prvo brisanje naj bo z nizko mejo.
+- Klik »Namesti skripto« na GitHub Pages (Tampermonkey namestitvena stran, samodejne posodobitve z `@updateURL`).
+- Velik izvoz (5.000+) prek prave Edge Function (čas, velikost kosa ~1 MB) in rate limit na pravem projektu.
 
 - Minimalna dolžina gesla (16) — ni vidna v javnih nastavitvah, preveri v dashboardu.
 - Obnovitev iz prave kopije v novo bazo (postopek je preizkušen le na PGlite; prava kopija je zaenkrat prazna).

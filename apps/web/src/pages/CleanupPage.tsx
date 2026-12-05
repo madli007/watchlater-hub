@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Download, FileCheck2, Trash2, Upload } from 'lucide-react';
+import { Bot, CheckCircle2, Download, FileCheck2, Trash2, Upload } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { toast } from 'sonner';
@@ -18,13 +18,18 @@ import {
 } from '@wlh/domain';
 import { useAuth } from '@/auth/AuthProvider';
 import { Alert, Button, Card, ConfirmDialog, EmptyState, PageHeader, Spinner, Stat, downloadJson, formatDateTime } from '@/components/ui';
-import { describeError, listCleanupRuns, listReconciliations, type CleanupRun } from '@/lib/api';
+import { describeError, discardScriptReport, listCleanupRuns, listReconciliations, type CleanupRun } from '@/lib/api';
 import { overviewKey, useData, videosKey } from '@/lib/data';
+
+/** A report the script sent that the hub has not confirmed yet (a daily-limit run sends one per day). */
+function hasPendingScriptReport(r: CleanupRun): boolean {
+  return Boolean(r.script_report && r.script_report_at && (!r.reconciled_at || r.script_report_at > r.reconciled_at));
+}
 
 const STATUS_LABELS: Record<CleanupRun['status'], string> = {
   draft: 'osnutek',
-  approved: 'odobren',
-  executing: 'prenesen v skripto',
+  approved: 'odobren · čaka na skripto',
+  executing: 'v izvajanju',
   reconciled: 'potrjen s poročilom',
   cancelled: 'preklican',
 };
@@ -93,10 +98,19 @@ export function CleanupPage() {
   if (loading || runs.isPending) return <Spinner />;
 
   const drift = current && current.status !== 'draft' ? checkPlanDrift(current.video_ids, byId) : [];
+  // Reports for plans that are already reconciled (e.g. the next day of a daily-limit run).
+  const laterReports = (runs.data ?? []).filter((r) => r.id !== current?.id && r.status === 'reconciled' && hasPendingScriptReport(r));
 
   return (
     <>
       <PageHeader title="Čiščenje" description="Načrt brisanja → pregled → odobritev → datoteka za skripto → poročilo skripte → potrditev. Hub nikoli ne briše fizično." />
+
+      {laterReports.map((r) => (
+        <Card key={r.id} className="mb-4 space-y-3 p-5">
+          <h2 className="font-semibold">Novo poročilo skripte za načrt {r.id.slice(0, 8)} ({STATUS_LABELS[r.status]})</h2>
+          <ScriptReportReview run={r} onDone={refresh} />
+        </Card>
+      ))}
 
       {!current ? (
         candidates.ids.length ? (
@@ -174,24 +188,42 @@ export function CleanupPage() {
                 <Alert tone="success" title="Odločitve so enake kot ob odobritvi." />
               )}
               <PlanList ids={current.video_ids} />
-              <div className="space-y-2 rounded-lg bg-surface-2 p-4 text-sm">
-                <p className="font-medium">1. Prenesi datoteko za skripto (Tampermonkey 0.9.0)</p>
-                <Button
-                  onClick={() => {
-                    const file = buildScriptCleanupFile(current, videos, new Date().toISOString());
-                    downloadJson(`watchlater_hub_cleanup_${current.id.slice(0, 8)}.json`, file);
-                    if (current.status === 'approved') exported.mutate(current);
-                  }}
-                >
-                  <Download className="size-4" aria-hidden /> Prenesi ({current.video_ids.length} za brisanje)
-                </Button>
-                <p className="text-muted">
-                  2. Na YouTubu odpri Watch Later, v skripti izberi <em>Import triage JSON</em> in to datoteko, preveri predogled in zaženi brisanje. Zaščiteni videi so v datoteki
-                  označeni kot keep/maybe in jih skripta ne briše.
+              <div className="space-y-2 rounded-lg bg-surface-2 p-4 text-sm" data-testid="script-status">
+                <p className="flex items-center gap-2 font-medium">
+                  <Bot className="size-4" aria-hidden />
+                  {current.script_claimed_at ? `Skripta je načrt prevzela ${formatDateTime(current.script_claimed_at)}.` : 'Čaka na skripto.'}
                 </p>
-                <p className="text-muted">3. Ko skripta konča, naredi poročilo (reconciliation) in ga uvozi spodaj.</p>
+                {current.script_claimed_at ? (
+                  <p className="text-muted">
+                    Skripta briše počasi (2,5–6 s med videi, daljši premori, dnevna meja) in se ob CAPTCHA ali opozorilu YouTuba takoj ustavi. Ko konča ali se ustavi, pošlje poročilo sem; potrdiš ga spodaj.
+                  </p>
+                ) : (
+                  <p className="text-muted">
+                    Na YouTubu odpri Poznejši ogled in v plošči skripte klikni »Povleci odobren načrt iz huba«. Skripta dobi samo videe, ki so še vedno za brisanje; zaščitenih in »{DECISION_LABELS.keep}«/»{DECISION_LABELS.maybe}« se ne dotakne.
+                  </p>
+                )}
               </div>
-              <ReconciliationImport run={current} onDone={refresh} />
+              {hasPendingScriptReport(current) ? <ScriptReportReview run={current} onDone={refresh} /> : null}
+              <details className="rounded-lg border border-border p-4 text-sm">
+                <summary className="cursor-pointer font-medium">Rezerva: datoteka za skripto 0.9.0 in poročilo iz datoteke</summary>
+                <div className="mt-3 space-y-2">
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      const file = buildScriptCleanupFile(current, videos, new Date().toISOString());
+                      downloadJson(`watchlater_hub_cleanup_${current.id.slice(0, 8)}.json`, file);
+                      if (current.status === 'approved') exported.mutate(current);
+                    }}
+                  >
+                    <Download className="size-4" aria-hidden /> Prenesi ({current.video_ids.length} za brisanje)
+                  </Button>
+                  <p className="text-muted">
+                    Na YouTubu v skripti izberi <em>Import triage JSON</em> (0.9.0) ali »Načrt iz datoteke« (nova skripta), preveri predogled in zaženi brisanje. Zaščiteni videi so v datoteki
+                    označeni kot keep/maybe in jih skripta ne briše. Poročilo (reconciliation) nato uvozi tu.
+                  </p>
+                  <ReconciliationImport run={current} onDone={refresh} />
+                </div>
+              </details>
             </>
           )}
         </Card>
@@ -206,7 +238,7 @@ export function CleanupPage() {
         busy={approve.isPending}
         onConfirm={() => current && approve.mutate(current)}
       >
-        Po odobritvi se seznam ne more več spremeniti. Datoteko za skripto boš lahko prenesel(-a) takoj zatem; na YouTubu se nič ne zgodi, dokler skripte ne zaženeš sam(-a).
+        Po odobritvi se seznam ne more več spremeniti. Skripta ga lahko nato prevzame (ali preneseš datoteko); na YouTubu se nič ne zgodi, dokler brisanja v skripti ne zaženeš sam(-a).
       </ConfirmDialog>
 
       <section className="mt-8" aria-labelledby="cleanup-history">
@@ -277,30 +309,13 @@ function PlanList({ ids, removable = false, removed, onToggle }: { ids: string[]
   );
 }
 
+type ReviewState = { report: ReconciliationReport; preview: ReconciliationPreview; requestId: string };
+
 function ReconciliationImport({ run, onDone }: { run: CleanupRun; onDone(): Promise<void> }) {
-  const { backend } = useAuth();
   const inputRef = useRef<HTMLInputElement>(null);
-  const [state, setState] = useState<{ report: ReconciliationReport; preview: ReconciliationPreview; requestId: string } | null>(null);
+  const [state, setState] = useState<ReviewState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<number | null>(null);
-  const commit = useMutation({
-    mutationFn: () =>
-      backend.rpc<{ marked_absent: number }>('commit_reconciliation', {
-        p_request_id: state!.requestId,
-        p_run_id: run.id,
-        p_confirmed: state!.preview.confirmedRemoved,
-        p_still_present: state!.preview.stillPresent,
-        p_protected_missing: state!.preview.protectedMissing,
-        p_report: { runId: state!.report.runId, reconciledAt: state!.report.reconciledAt, notInPlan: state!.preview.notInPlan.length, notInReport: state!.preview.notInReport.length },
-      }),
-    onSuccess: async (res) => {
-      setDone(res.marked_absent);
-      setState(null);
-      toast.success(`Potrjeno: ${res.marked_absent} videov označenih kot izbrisanih.`);
-      await onDone();
-    },
-    onError: (e) => setError(describeError(e)),
-  });
 
   async function onFile(file: File | undefined) {
     if (!file) return;
@@ -321,42 +336,157 @@ function ReconciliationImport({ run, onDone }: { run: CleanupRun; onDone(): Prom
     setState({ report: parsed.data, preview: buildReconciliationPreview(parsed.data, run.video_ids), requestId: crypto.randomUUID() });
   }
 
-  const p = state?.preview;
   return (
     <div className="space-y-3 border-t border-border pt-4">
-      <h3 className="font-semibold">Poročilo skripte</h3>
+      <h3 className="font-semibold">Poročilo iz datoteke</h3>
       <input ref={inputRef} type="file" accept=".json,application/json" className="sr-only" id="reconciliation-file" onChange={(e) => void onFile(e.target.files?.[0])} />
       <Button variant="secondary" onClick={() => inputRef.current?.click()}>
         <Upload className="size-4" aria-hidden /> Uvozi poročilo (reconciliation)
       </Button>
       {error ? <Alert tone="danger" title="Poročila ni mogoče uporabiti">{error}</Alert> : null}
-      {done !== null ? (
-        <Alert tone="success" title={`Potrjeno: ${done} videov je označenih kot izbrisanih (ne fizično).`}>
-          <CheckCircle2 className="sr-only" />
-        </Alert>
+      {done !== null ? <DoneAlert count={done} /> : null}
+      {state ? (
+        <ReportPreview
+          run={run}
+          state={state}
+          source="file"
+          onCommitted={async (n) => {
+            setDone(n);
+            setState(null);
+            await onDone();
+          }}
+          onCancel={() => setState(null)}
+          cancelLabel="Prekliči"
+        />
       ) : null}
-      {p ? (
-        <div className="space-y-3">
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <Stat label="Potrjeno izbrisani" value={p.confirmedRemoved.length} tone="text-keep" />
-            <Stat label="Še prisotni" value={p.stillPresent.length} tone={p.stillPresent.length ? 'text-maybe' : ''} />
-            <Stat label="Manjka zaščitenih" value={p.protectedMissing.length} tone={p.protectedMissing.length ? 'text-danger' : ''} />
-            <Stat label="Ni v načrtu" value={p.notInPlan.length} />
-          </div>
-          {p.problems.map((msg) => (
-            <Alert key={msg} tone={msg.includes('zaščitenih') || msg.includes('drug načrt') ? 'danger' : 'warning'} title={msg} />
-          ))}
-          <div className="flex gap-2">
-            <Button onClick={() => commit.mutate()} disabled={commit.isPending}>
-              Potrdi poročilo
-            </Button>
-            <Button variant="ghost" onClick={() => setState(null)}>
-              Prekliči
-            </Button>
-          </div>
-          <p className="text-xs text-muted">Potrjeno izbrisani dobijo oznako »ni več na seznamu«; odločitve, oznake in opombe ostanejo.</p>
-        </div>
-      ) : null}
+    </div>
+  );
+}
+
+const EXECUTION_LABELS: Record<string, string> = { completed: 'končano', paused: 'ustavljeno', stopped: 'ustavljeno ročno', running: 'v teku' };
+
+/** The report the script sent: same preview and confirmation as a report file. */
+function ScriptReportReview({ run, onDone }: { run: CleanupRun; onDone(): Promise<void> }) {
+  const { backend } = useAuth();
+  const [requestId] = useState(() => crypto.randomUUID());
+  const [done, setDone] = useState<number | null>(null);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const parsed = useMemo(() => parseReconciliationReport(run.script_report), [run.script_report]);
+  const extra = (run.script_report ?? {}) as { executionStatus?: string; stopReason?: string; failures?: unknown[]; notFound?: unknown[]; scriptVersion?: string };
+  const discard = useMutation({
+    mutationFn: () => discardScriptReport(backend, run.id),
+    onSuccess: async () => {
+      setConfirmDiscard(false);
+      toast.success('Poročilo skripte je zavrženo.');
+      await onDone();
+    },
+    onError: (e) => toast.error(describeError(e)),
+  });
+
+  if (done !== null) return <DoneAlert count={done} />;
+  return (
+    <div className="space-y-3 rounded-lg border border-accent/50 p-4" data-testid="script-report">
+      <div>
+        <h3 className="font-semibold">Poročilo skripte · {formatDateTime(run.script_report_at)}</h3>
+        <p className="text-xs text-muted">
+          {extra.executionStatus ? `Brisanje: ${EXECUTION_LABELS[extra.executionStatus] ?? extra.executionStatus}` : ''}
+          {extra.stopReason ? ` · ${extra.stopReason}` : ''}
+          {extra.failures?.length ? ` · neuspelih ${extra.failures.length}` : ''}
+          {extra.notFound?.length ? ` · ni bilo na seznamu ${extra.notFound.length}` : ''}
+          {extra.scriptVersion ? ` · skripta ${extra.scriptVersion}` : ''}
+        </p>
+      </div>
+      {parsed.ok ? (
+        <ReportPreview
+          run={run}
+          state={{ report: parsed.data, preview: buildReconciliationPreview(parsed.data, run.video_ids), requestId }}
+          source="script"
+          onCommitted={async (n) => {
+            setDone(n);
+            await onDone();
+          }}
+          onCancel={() => setConfirmDiscard(true)}
+          cancelLabel="Zavrzi poročilo"
+        />
+      ) : (
+        <>
+          <Alert tone="danger" title="Poročila ni mogoče uporabiti">{parsed.error}</Alert>
+          <Button variant="secondary" onClick={() => setConfirmDiscard(true)}>
+            Zavrzi poročilo
+          </Button>
+        </>
+      )}
+      <ConfirmDialog open={confirmDiscard} onOpenChange={setConfirmDiscard} title="Zavržem poročilo skripte?" confirmLabel="Zavrzi" danger busy={discard.isPending} onConfirm={() => discard.mutate()}>
+        Videi v hubu ostanejo nespremenjeni. Skripta lahko pošlje novo poročilo (v skripti »Preveri in pošlji poročilo«).
+      </ConfirmDialog>
+    </div>
+  );
+}
+
+function DoneAlert({ count }: { count: number }) {
+  return (
+    <Alert tone="success" title={`Potrjeno: ${count} videov je označenih kot izbrisanih (ne fizično).`}>
+      <CheckCircle2 className="sr-only" />
+    </Alert>
+  );
+}
+
+function ReportPreview({
+  run,
+  state,
+  source,
+  onCommitted,
+  onCancel,
+  cancelLabel,
+}: {
+  run: CleanupRun;
+  state: ReviewState;
+  source: 'file' | 'script';
+  onCommitted(markedAbsent: number): Promise<void>;
+  onCancel(): void;
+  cancelLabel: string;
+}) {
+  const { backend } = useAuth();
+  const [error, setError] = useState<string | null>(null);
+  const p = state.preview;
+  const commit = useMutation({
+    mutationFn: () =>
+      backend.rpc<{ marked_absent: number }>('commit_reconciliation', {
+        p_request_id: state.requestId,
+        p_run_id: run.id,
+        p_confirmed: p.confirmedRemoved,
+        p_still_present: p.stillPresent,
+        p_protected_missing: p.protectedMissing,
+        p_report: { runId: state.report.runId, reconciledAt: state.report.reconciledAt, notInPlan: p.notInPlan.length, notInReport: p.notInReport.length, source },
+      }),
+    onSuccess: async (res) => {
+      toast.success(`Potrjeno: ${res.marked_absent} videov označenih kot izbrisanih.`);
+      await onCommitted(res.marked_absent);
+    },
+    onError: (e) => setError(describeError(e)),
+  });
+
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <Stat label="Potrjeno izbrisani" value={p.confirmedRemoved.length} tone="text-keep" />
+        <Stat label="Še prisotni" value={p.stillPresent.length} tone={p.stillPresent.length ? 'text-maybe' : ''} />
+        <Stat label="Manjka zaščitenih" value={p.protectedMissing.length} tone={p.protectedMissing.length ? 'text-danger' : ''} />
+        <Stat label="Ni v načrtu" value={p.notInPlan.length} />
+      </div>
+      {p.problems.map((msg) => (
+        <Alert key={msg} tone={msg.includes('zaščitenih') || msg.includes('drug načrt') ? 'danger' : 'warning'} title={msg} />
+      ))}
+      {error ? <Alert tone="danger" title="Potrditev ni uspela">{error}</Alert> : null}
+      <div className="flex flex-wrap gap-2">
+        <Button onClick={() => commit.mutate()} disabled={commit.isPending}>
+          Potrdi poročilo
+        </Button>
+        <Button variant="ghost" onClick={onCancel} disabled={commit.isPending}>
+          {cancelLabel}
+        </Button>
+      </div>
+      <p className="text-xs text-muted">Potrjeno izbrisani dobijo oznako »ni več na seznamu«; odločitve, oznake in opombe ostanejo.</p>
     </div>
   );
 }

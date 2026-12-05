@@ -1,0 +1,69 @@
+<!doctype html>
+<!-- Invented Watch Later page (English UI, newer "view model" header and #video-info byline). All data made up. -->
+<html lang="en-GB">
+<head><meta charset="utf-8"><title>Watch later - YouTube</title></head>
+<body>
+<ytd-browse>
+  <yt-page-header-renderer>
+    <yt-dynamic-text-view-model><h1>Watch later</h1></yt-dynamic-text-view-model>
+    <yt-content-metadata-view-model><span>Private</span><span> • </span><span>1,204 videos</span><span> • </span><span>Updated today</span></yt-content-metadata-view-model>
+  </yt-page-header-renderer>
+  <ytd-alert-with-button-renderer><div id="text">3 unavailable videos are hidden</div></ytd-alert-with-button-renderer>
+
+  <ytd-playlist-video-list-renderer>
+    <div id="contents">
+      <ytd-playlist-video-renderer>
+        <div id="content">
+          <ytd-thumbnail>
+            <a id="thumbnail" href="/watch?v=FFFFFFFFFF6&amp;list=WL&amp;index=1">
+              <yt-image><img src="https://i.ytimg.com/vi/FFFFFFFFFF6/hqdefault.jpg" alt=""></yt-image>
+              <div id="overlays">
+                <yt-thumbnail-overlay-badge-view-model><badge-shape><div class="yt-badge-shape__text">8:05</div></badge-shape></yt-thumbnail-overlay-badge-view-model>
+                <ytd-thumbnail-overlay-resume-playback-renderer><div id="progress" style="width: 100%;"></div></ytd-thumbnail-overlay-resume-playback-renderer>
+              </div>
+            </a>
+          </ytd-thumbnail>
+          <div id="meta">
+            <h3><a id="video-title" href="/watch?v=FFFFFFFFFF6&amp;list=WL&amp;index=1">A made-up guide to imaginary gardens</a></h3>
+            <ytd-video-meta-block>
+              <ytd-channel-name><a href="/@made-up-gardens">Made-up Gardens</a></ytd-channel-name>
+            </ytd-video-meta-block>
+            <yt-formatted-string id="video-info"><span>1.2M views</span><span>•</span><span>5 years ago</span></yt-formatted-string>
+          </div>
+        </div>
+        <div id="menu"><ytd-menu-renderer><yt-icon-button id="button"><button aria-label="Action menu">⋮</button></yt-icon-button></ytd-menu-renderer></div>
+      </ytd-playlist-video-renderer>
+
+      <ytd-playlist-video-renderer>
+        <div id="content">
+          <ytd-thumbnail>
+            <a id="thumbnail" href="/watch?v=GGGGGGGGGG7&amp;list=WL&amp;index=2">
+              <div id="overlays">
+                <ytd-thumbnail-overlay-time-status-renderer overlay-style="UPCOMING"><span id="text">UPCOMING</span></ytd-thumbnail-overlay-time-status-renderer>
+              </div>
+            </a>
+          </ytd-thumbnail>
+          <div id="meta">
+            <h3><a id="video-title" href="/watch?v=GGGGGGGGGG7&amp;list=WL&amp;index=2">Premiere of a fictional film</a></h3>
+            <ytd-video-meta-block>
+              <ytd-channel-name><a href="/channel/UCzyxwvutsrqponmlkjihgfe">Fictional Films</a></ytd-channel-name>
+              <div id="metadata-line"><span>Scheduled for 12/24/26</span></div>
+            </ytd-video-meta-block>
+          </div>
+        </div>
+        <div id="menu"><ytd-menu-renderer><yt-icon-button id="button"><button aria-label="Action menu">⋮</button></yt-icon-button></ytd-menu-renderer></div>
+      </ytd-playlist-video-renderer>
+
+      <ytd-playlist-video-renderer>
+        <div id="content">
+          <ytd-thumbnail><a id="thumbnail" href="/watch?v=HHHHHHHHHH8&amp;list=WL&amp;index=3"></a></ytd-thumbnail>
+          <div id="meta">
+            <h3><a id="video-title" href="/watch?v=HHHHHHHHHH8&amp;list=WL&amp;index=3">[Deleted video]</a></h3>
+          </div>
+        </div>
+      </ytd-playlist-video-renderer>
+    </div>
+  </ytd-playlist-video-list-renderer>
+</ytd-browse>
+</body>
+</html>

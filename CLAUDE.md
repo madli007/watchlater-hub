@@ -28,6 +28,8 @@ npm run dev | dev:mock | build | preview
 npm test            # domena + web (Vitest)
 npm run test:db     # PGlite: dostop, RPC, obnovitev
 npm run lint | typecheck | check
+npm run build:functions                # Edge Functions v en index.ts (pred namestitvijo)
+npm run build:mock -w @wlh/userscript   # skripta za lab (http://localhost:5173/lab/youtube.html)
 node scripts/scan-build.mjs apps/web/dist
 node apps/web/scripts/make-icons.mjs   # ikone PWA
 ```
@@ -44,7 +46,10 @@ apps/web/              Vite + React + TS (hash router, Tailwind v4, TanStack Que
   src/lib/data.tsx     DataProvider: videi + čakalna vrsta odločitev (decision-queue.ts: optimistično, spori, brez povezave, razveljavitev)
   src/lib/api.ts       tipi in klici RPC
   src/pages/           Novo, Triage, Čiščenje, Uvoz, Zgodovina, Nastavitve, Prijava
+  lab/youtube.html     samo dev:mock: lažni Poznejši ogled + zgrajena skripta (GM_* → mockEdge)
 packages/domain/       čiste funkcije + zod (brez Reacta/Supabasea)
+packages/userscript/   skripta za Tampermonkey (vite-plugin-monkey); selektorji v src/selectors.ts, lažni YouTube v src/testing/
+supabase/functions/    Edge Functions ingest, cleanup-plan (_shared/handlers.ts; npm run build:functions → */index.ts, ni v repu)
 supabase/migrations/   SQL shema, RLS, RPC
 supabase/tests/        PGlite testi (harness.ts posnema auth.uid(), vloge in privzete pravice Supabasea)
 backup-repo/           predloga za ZASEBEN repo z dnevnim pg_dump

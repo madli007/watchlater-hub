@@ -1,0 +1,125 @@
+<!doctype html>
+<!-- Invented Watch Later page (Slovenian UI). Structure modelled on YouTube's markup; all IDs, titles and channels are made up. -->
+<html lang="sl-SI">
+<head><meta charset="utf-8"><title>Poznejši ogled - YouTube</title></head>
+<body>
+<ytd-browse>
+  <ytd-playlist-header-renderer>
+    <yt-formatted-string id="title">Poznejši ogled</yt-formatted-string>
+    <div class="metadata-stats">
+      <yt-formatted-string class="byline-item"><span>4.821</span><span> videoposnetkov</span></yt-formatted-string>
+      <yt-formatted-string class="byline-item">Posodobljeno danes</yt-formatted-string>
+    </div>
+  </ytd-playlist-header-renderer>
+  <ytd-alert-with-button-renderer>
+    <div id="text">Skritih je 12 nedosegljivih videoposnetkov</div>
+  </ytd-alert-with-button-renderer>
+
+  <ytd-playlist-video-list-renderer>
+    <div id="contents">
+
+      <ytd-playlist-video-renderer>
+        <div id="index-container"><yt-formatted-string id="index">1</yt-formatted-string></div>
+        <div id="content">
+          <ytd-thumbnail>
+            <a id="thumbnail" href="/watch?v=AAAAAAAAAA1&amp;list=WL&amp;index=1&amp;pp=gAQBiAQB">
+              <yt-image><img src="https://i.ytimg.com/vi/AAAAAAAAAA1/hqdefault.jpg" alt=""></yt-image>
+              <div id="overlays">
+                <ytd-thumbnail-overlay-time-status-renderer overlay-style="DEFAULT">
+                  <badge-shape><div class="badge-shape-wiz__text">1:02:03</div></badge-shape>
+                </ytd-thumbnail-overlay-time-status-renderer>
+                <ytd-thumbnail-overlay-resume-playback-renderer><div id="progress" style="width: 85%;"></div></ytd-thumbnail-overlay-resume-playback-renderer>
+              </div>
+            </a>
+          </ytd-thumbnail>
+          <div id="meta">
+            <h3><a id="video-title" href="/watch?v=AAAAAAAAAA1&amp;list=WL&amp;index=1" title="Kako deluje izmišljen motor">Kako deluje izmišljen motor</a></h3>
+            <ytd-video-meta-block>
+              <div id="byline-container">
+                <ytd-channel-name><div id="container"><yt-formatted-string id="text"><a href="/@izmisljena-delavnica">Izmišljena delavnica</a></yt-formatted-string></div></ytd-channel-name>
+              </div>
+              <div id="metadata-line"><span>1,2 tis. ogledov</span><span>pred 5 leti</span></div>
+            </ytd-video-meta-block>
+          </div>
+        </div>
+        <div id="menu"><ytd-menu-renderer><yt-icon-button id="button"><button aria-label="Meni z dejanji">⋮</button></yt-icon-button></ytd-menu-renderer></div>
+      </ytd-playlist-video-renderer>
+
+      <ytd-playlist-video-renderer>
+        <div id="content">
+          <ytd-thumbnail>
+            <a id="thumbnail" href="/watch?v=BBBBBBBBBB2&amp;list=WL&amp;index=2">
+              <div id="overlays">
+                <ytd-thumbnail-overlay-time-status-renderer overlay-style="DEFAULT"><span id="text">12:34</span></ytd-thumbnail-overlay-time-status-renderer>
+              </div>
+            </a>
+          </ytd-thumbnail>
+          <div id="meta">
+            <h3><a id="video-title" href="/watch?v=BBBBBBBBBB2&amp;list=WL&amp;index=2">Predavanje o namišljenih številih</a></h3>
+            <ytd-video-meta-block>
+              <ytd-channel-name><a href="/channel/UCabcdefghijklmnopqrstuv">Namišljeni kanal</a></ytd-channel-name>
+              <div id="metadata-line"><span>12.345 ogledov</span><span>pred 3 meseci</span></div>
+            </ytd-video-meta-block>
+            <ytd-badge-supported-renderer><div class="badge"><p>Samo za člane</p></div></ytd-badge-supported-renderer>
+          </div>
+        </div>
+        <div id="menu"><ytd-menu-renderer><yt-icon-button id="button"><button aria-label="Meni z dejanji">⋮</button></yt-icon-button></ytd-menu-renderer></div>
+      </ytd-playlist-video-renderer>
+
+      <ytd-playlist-video-renderer>
+        <div id="content">
+          <ytd-thumbnail>
+            <a id="thumbnail" href="/watch?v=CCCCCCCCCC3&amp;list=WL&amp;index=3">
+              <div id="overlays">
+                <ytd-thumbnail-overlay-time-status-renderer overlay-style="LIVE"><span id="text">V ŽIVO</span></ytd-thumbnail-overlay-time-status-renderer>
+              </div>
+            </a>
+          </ytd-thumbnail>
+          <div id="meta">
+            <h3><a id="video-title" href="/watch?v=CCCCCCCCCC3&amp;list=WL&amp;index=3">Neprekinjen prenos izmišljene postaje</a></h3>
+            <ytd-video-meta-block>
+              <ytd-channel-name><a href="/@postaja">Postaja</a></ytd-channel-name>
+              <div id="metadata-line"><span>815 gledalcev</span></div>
+            </ytd-video-meta-block>
+          </div>
+        </div>
+        <div id="menu"><ytd-menu-renderer><yt-icon-button id="button"><button aria-label="Meni z dejanji">⋮</button></yt-icon-button></ytd-menu-renderer></div>
+      </ytd-playlist-video-renderer>
+
+      <ytd-playlist-video-renderer>
+        <div id="content">
+          <ytd-thumbnail>
+            <a id="thumbnail" href="/watch?v=DDDDDDDDDD4&amp;list=WL&amp;index=4">
+              <div id="overlays">
+                <ytd-thumbnail-overlay-time-status-renderer overlay-style="SHORTS"><span id="text">SHORTS</span></ytd-thumbnail-overlay-time-status-renderer>
+              </div>
+            </a>
+          </ytd-thumbnail>
+          <div id="meta">
+            <h3><a id="video-title" href="/watch?v=DDDDDDDDDD4&amp;list=WL&amp;index=4">Kratek posnetek</a></h3>
+            <ytd-video-meta-block>
+              <ytd-channel-name><a href="/@kratki">Kratki</a></ytd-channel-name>
+              <div id="metadata-line"><span>Ni ogledov</span><span>pred 2 dnevoma</span></div>
+            </ytd-video-meta-block>
+          </div>
+        </div>
+        <div id="menu"><ytd-menu-renderer><yt-icon-button id="button"><button aria-label="Meni z dejanji">⋮</button></yt-icon-button></ytd-menu-renderer></div>
+      </ytd-playlist-video-renderer>
+
+      <ytd-playlist-video-renderer>
+        <div id="content">
+          <ytd-thumbnail><a id="thumbnail" href="/watch?v=EEEEEEEEEE5&amp;list=WL&amp;index=5"></a></ytd-thumbnail>
+          <div id="meta">
+            <h3><a id="video-title" href="/watch?v=EEEEEEEEEE5&amp;list=WL&amp;index=5" title="[Zasebni videoposnetek]">[Zasebni videoposnetek]</a></h3>
+            <ytd-video-meta-block><div id="metadata-line"></div></ytd-video-meta-block>
+          </div>
+        </div>
+        <div id="menu"><ytd-menu-renderer><yt-icon-button id="button"><button aria-label="Meni z dejanji">⋮</button></yt-icon-button></ytd-menu-renderer></div>
+      </ytd-playlist-video-renderer>
+
+      <ytd-continuation-item-renderer><tp-yt-paper-spinner active></tp-yt-paper-spinner></ytd-continuation-item-renderer>
+    </div>
+  </ytd-playlist-video-list-renderer>
+</ytd-browse>
+</body>
+</html>

@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, FileJson, Upload } from 'lucide-react';
+import { CheckCircle2, FileJson, Inbox, Upload } from 'lucide-react';
 import { useRef, useState, type DragEvent } from 'react';
 import { Link } from 'react-router';
 import { toast } from 'sonner';
@@ -7,6 +7,7 @@ import {
   buildImportPreview,
   channelLabel,
   IMPORT_LIMITS,
+  parseExport,
   parseExportText,
   type ImportPreview,
   type ParsedExport,
@@ -14,12 +15,35 @@ import {
   videoCount,
 } from '@wlh/domain';
 import { useAuth } from '@/auth/AuthProvider';
-import { Alert, Button, Card, PageHeader, Progress, Segmented, Spinner, Stat, formatDateTime } from '@/components/ui';
-import { describeError, getOverview, getVideos, listImports, runImport, type CommitImportResult } from '@/lib/api';
-import { overviewKey, useData, videosKey } from '@/lib/data';
+import { Alert, Button, Card, ConfirmDialog, PageHeader, Progress, Segmented, Spinner, Stat, formatDateTime } from '@/components/ui';
+import {
+  describeError,
+  discardImport,
+  getIngestPayload,
+  getOverview,
+  getVideos,
+  listImports,
+  runImport,
+  runScriptImport,
+  SERIOUS_SCRIPT_WARNINGS,
+  type CommitImportResult,
+} from '@/lib/api';
+import { overviewKey, useData, useOverview, videosKey } from '@/lib/data';
 import { cn } from '@/lib/utils';
 
-type Loaded = { fileName: string; parsed: ParsedExport; preview: ImportPreview; requestId: string; parseMs: number };
+type ScriptWarning = { code: string; message: string; serious: boolean };
+
+type Loaded = {
+  fileName: string;
+  parsed: ParsedExport;
+  preview: ImportPreview;
+  requestId: string;
+  parseMs: number;
+  /** Set while the preview belongs to a waiting userscript import (committed in place). */
+  scriptImportId?: string;
+  /** Warnings the script raised on YouTube (shown with the preview's own). */
+  scriptWarnings: ScriptWarning[];
+};
 
 const LIST_LIMIT = 200;
 
@@ -42,6 +66,16 @@ export function ImportPage() {
   const [dragging, setDragging] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const imports = useQuery({ queryKey: ['imports', session?.userId], queryFn: () => listImports(backend) });
+  const overviewQuery = useOverview();
+  const waiting = overviewQuery.data?.script_import ?? null;
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+
+  const refreshLists = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: videosKey(session?.userId) }),
+      queryClient.invalidateQueries({ queryKey: overviewKey(session?.userId) }),
+      queryClient.invalidateQueries({ queryKey: ['imports', session?.userId] }),
+    ]);
 
   /** Fresh server state (not the optimistic overlay) is the baseline of the preview. */
   async function buildPreview(fileName: string, text: string) {
@@ -51,6 +85,10 @@ export function ImportPage() {
       setError(parsed.error);
       return;
     }
+    await showPreview(fileName, parsed.data, t0, { scriptWarnings: [] });
+  }
+
+  async function showPreview(fileName: string, parsed: ParsedExport, t0: number, extra: Pick<Loaded, 'scriptImportId' | 'scriptWarnings'>) {
     const [current, overview] = await Promise.all([
       queryClient.fetchQuery({ queryKey: videosKey(session?.userId), queryFn: () => getVideos(backend), staleTime: 0 }),
       queryClient.fetchQuery({ queryKey: overviewKey(session?.userId), queryFn: () => getOverview(backend), staleTime: 0 }),
@@ -58,9 +96,58 @@ export function ImportPage() {
     const last = overview.latest_import_id
       ? { id: overview.latest_import_id, exported_at: overview.latest_import_exported_at, fingerprint: overview.latest_import_fingerprint }
       : null;
-    const preview = buildImportPreview(parsed.data, current as VideoRow[], last);
+    const preview = buildImportPreview(parsed, current as VideoRow[], last);
     const parseMs = Math.round(performance.now() - t0);
-    setLoaded({ fileName, parsed: parsed.data, preview, requestId: crypto.randomUUID(), parseMs });
+    setLoaded({ fileName, parsed, preview, requestId: crypto.randomUUID(), parseMs, ...extra });
+  }
+
+  /** A script export is reviewed exactly like a file: the same parser and the same preview. */
+  async function openScriptImport(importId: string) {
+    setError(null);
+    setResult(null);
+    setAcknowledged(false);
+    setBusy('reading');
+    try {
+      const t0 = performance.now();
+      const payload = await getIngestPayload(backend, importId);
+      if (!payload) {
+        setError('Uvoza iz skripte ni več (morda je bil medtem potrjen ali zavržen).');
+        await refreshLists();
+        return;
+      }
+      const imp = payload.import;
+      const parsed = parseExport({
+        schemaVersion: 2,
+        exportedAt: imp.exported_at,
+        reportedTotal: imp.reported_total,
+        source: { script: 'watchlater-hub-userscript', version: imp.script_version ?? undefined },
+        videos: payload.videos,
+      });
+      if (!parsed.ok) {
+        setError(parsed.error);
+        return;
+      }
+      const scriptWarnings = (imp.warnings ?? []).map((w) => ({ code: w.code, message: w.message, serious: SERIOUS_SCRIPT_WARNINGS.has(w.code) }));
+      await showPreview('izvoz iz skripte', parsed.data, t0, { scriptImportId: importId, scriptWarnings });
+    } catch (e) {
+      setError(describeError(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function discardWaiting() {
+    if (!waiting) return;
+    try {
+      await discardImport(backend, waiting.id);
+      if (loaded?.scriptImportId === waiting.id) setLoaded(null);
+      toast.success('Uvoz iz skripte je zavržen.');
+    } catch (e) {
+      setError(describeError(e));
+    } finally {
+      setConfirmDiscard(false);
+      await refreshLists();
+    }
   }
 
   async function onFile(file: File | undefined) {
@@ -89,21 +176,23 @@ export function ImportPage() {
     setError(null);
     try {
       const elapsed = stopwatch();
-      const res = await runImport(backend, loaded.requestId, loaded.parsed, loaded.preview, (done, total) => setProgress({ done, total }));
+      const onProgress = (done: number, total: number) => setProgress({ done, total });
+      const res = loaded.scriptImportId
+        ? await runScriptImport(backend, loaded.scriptImportId, loaded.preview, [...loaded.scriptWarnings, ...loaded.preview.warnings], onProgress)
+        : await runImport(backend, loaded.requestId, loaded.parsed, loaded.preview, onProgress);
       const ms = elapsed();
       if (res.status === 'rejected') {
+        // A rejected script import is closed on the server; the reviewed data stays here and is
+        // committed as a regular import after the refreshed preview.
         setError('Medtem je bil potrjen drug uvoz (npr. v drugem zavihku). Pregled sem osvežil — preveri ga in potrdi znova.');
         await refreshPreview();
+        await refreshLists();
         return;
       }
       setResult(res);
       setLoaded(null);
       toast.success(`Uvoz potrjen v ${(ms / 1000).toLocaleString('sl-SI', { maximumFractionDigits: 1 })} s.`);
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: videosKey(session?.userId) }),
-        queryClient.invalidateQueries({ queryKey: overviewKey(session?.userId) }),
-        queryClient.invalidateQueries({ queryKey: ['imports', session?.userId] }),
-      ]);
+      await refreshLists();
     } catch (e) {
       setError(describeError(e));
     } finally {
@@ -120,7 +209,7 @@ export function ImportPage() {
       queryClient.fetchQuery({ queryKey: overviewKey(session?.userId), queryFn: () => getOverview(backend), staleTime: 0 }),
     ]);
     const last = overview.latest_import_id ? { id: overview.latest_import_id, exported_at: overview.latest_import_exported_at, fingerprint: overview.latest_import_fingerprint } : null;
-    setLoaded({ ...loaded, preview: buildImportPreview(loaded.parsed, current, last), requestId: crypto.randomUUID() });
+    setLoaded({ ...loaded, preview: buildImportPreview(loaded.parsed, current, last), requestId: crypto.randomUUID(), scriptImportId: undefined });
     setAcknowledged(false);
   }
 
@@ -130,12 +219,45 @@ export function ImportPage() {
     void onFile(e.dataTransfer.files[0]);
   };
 
-  const serious = loaded?.preview.warnings.filter((w) => w.serious) ?? [];
+  const serious = [...(loaded?.scriptWarnings ?? []), ...(loaded?.preview.warnings ?? [])].filter((w) => w.serious);
   const canCommit = !!loaded && busy === null && (serious.length === 0 || acknowledged);
 
   return (
     <>
       <PageHeader title="Uvoz" description="Export iz skripte na YouTubu → pregled sprememb → potrditev. Do potrditve se ne spremeni nič." />
+
+      {waiting && loaded?.scriptImportId !== waiting.id ? (
+        <Card className="mb-4 flex flex-wrap items-center justify-between gap-3 border-accent/50 p-4" data-testid="script-import">
+          <div className="flex items-start gap-3">
+            <Inbox className="mt-0.5 size-5 shrink-0 text-accent" aria-hidden />
+            <div>
+              <p className="font-semibold">Nov uvoz iz skripte čaka na pregled</p>
+              <p className="text-sm text-muted">
+                Export {formatDateTime(waiting.exported_at)} · {videoCount(waiting.item_count)}
+                {waiting.script_version ? ` · skripta ${waiting.script_version}` : ''}
+              </p>
+            </div>
+          </div>
+          <div className="flex gap-2">
+            <Button onClick={() => void openScriptImport(waiting.id)} disabled={busy !== null || loading}>
+              Preglej
+            </Button>
+            <Button variant="secondary" onClick={() => setConfirmDiscard(true)} disabled={busy !== null}>
+              Zavrzi
+            </Button>
+          </div>
+        </Card>
+      ) : null}
+      <ConfirmDialog
+        open={confirmDiscard}
+        onOpenChange={setConfirmDiscard}
+        title="Zavržem uvoz iz skripte?"
+        confirmLabel="Zavrzi"
+        danger
+        onConfirm={() => void discardWaiting()}
+      >
+        Poslani seznam se izbriše, videi v hubu ostanejo nespremenjeni. Skripta lahko kadar koli pošlje nov izvoz.
+      </ConfirmDialog>
 
       {!loaded ? (
         <div
@@ -151,7 +273,9 @@ export function ImportPage() {
             <FileJson className="size-6" />
           </div>
           <p className="font-semibold">Povleci export (JSON) sem</p>
-          <p className="mt-1 text-sm text-muted">ali ga izberi. Podprta sta format skripte 0.9.0 (v1) in v2.</p>
+          <p className="mt-1 text-sm text-muted">
+            ali ga izberi. Podprta sta format skripte 0.9.0 (v1) in v2. Nova skripta pošlje izvoz neposredno (<Link to="/nastavitve" className="underline">Nastavitve → Skripta</Link>); datoteka ostaja kot rezerva.
+          </p>
           <input ref={inputRef} type="file" accept=".json,application/json" className="sr-only" id="import-file" onChange={(e) => void onFile(e.target.files?.[0] ?? undefined)} />
           <Button className="mt-4" onClick={() => inputRef.current?.click()} disabled={busy !== null || loading}>
             <Upload className="size-4" aria-hidden /> Izberi datoteko
@@ -192,6 +316,7 @@ export function ImportPage() {
           canCommit={canCommit}
           onCommit={() => void commit()}
           onCancel={() => setLoaded(null)}
+          onDiscard={loaded.scriptImportId ? () => setConfirmDiscard(true) : undefined}
         />
       ) : null}
 
@@ -236,6 +361,7 @@ function PreviewView({
   canCommit,
   onCommit,
   onCancel,
+  onDiscard,
 }: {
   loaded: Loaded;
   busy: 'reading' | 'committing' | null;
@@ -245,11 +371,13 @@ function PreviewView({
   canCommit: boolean;
   onCommit(): void;
   onCancel(): void;
+  onDiscard?: () => void;
 }) {
   const { preview, parsed } = loaded;
   const c = preview.counts;
   const [tab, setTab] = useState<Tab>(c.added ? 'added' : c.removed ? 'removed' : c.changed ? 'changed' : c.returned ? 'returned' : 'invalid');
-  const serious = preview.warnings.filter((w) => w.serious);
+  const warnings = [...loaded.scriptWarnings, ...preview.warnings];
+  const serious = warnings.filter((w) => w.serious);
   const items: { id: string; title: string; detail: string }[] =
     tab === 'added'
       ? preview.added.map((v) => ({ id: v.video_id, title: v.title, detail: v.channel_name ?? '' }))
@@ -297,9 +425,9 @@ function PreviewView({
         </p>
       </Card>
 
-      {preview.warnings.length ? (
+      {warnings.length ? (
         <div className="space-y-2">
-          {preview.warnings.map((w) => (
+          {warnings.map((w) => (
             <Alert key={w.code} tone={w.serious ? 'warning' : 'info'} title={w.message} />
           ))}
           {serious.length ? (
@@ -346,8 +474,13 @@ function PreviewView({
           {busy === 'committing' ? 'Potrjujem …' : `Potrdi uvoz (${c.valid.toLocaleString('sl-SI')})`}
         </Button>
         <Button variant="secondary" onClick={onCancel} disabled={busy !== null}>
-          Prekliči
+          {onDiscard ? 'Pozneje' : 'Prekliči'}
         </Button>
+        {onDiscard ? (
+          <Button variant="ghost" onClick={onDiscard} disabled={busy !== null}>
+            Zavrzi uvoz iz skripte
+          </Button>
+        ) : null}
       </div>
     </div>
   );
