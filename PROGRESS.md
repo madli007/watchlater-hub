@@ -4,14 +4,14 @@
 
 - [x] **01 osnova** — repo, baza z RLS, prijava (brez 2FA), ogrodje UI, PWA, objava, varnostne kopije
 - [x] **02 uvoz in triage** — domena, uvoz s predogledom, triage (računalnik + telefon), razveljavitev, čiščenje
-- [x] **03 skripta in sinhronizacija** — nova skripta, žetoni, pošiljanje v hub, brisanje in poročilo (migracija in Edge Functions še niso nameščene)
+- [x] **03 skripta in sinhronizacija** — nova skripta, žetoni, pošiljanje v hub, brisanje in poročilo
 - [ ] **04** — pravila, serije, statistika, plani, nove funkcije
 
 ## Dnevnik
 
 ### 2026-12-05 — prompt 03
 
-- **Baza:** migracija `20261205220000_userscript_sync.sql` (**še ni nameščena** na pravi projekt — čaka na potrditev).
+- **Baza:** migracija `20261205200806_userscript_sync.sql` (nameščena na pravi projekt, glej spodaj).
   `ingest_tokens` (samo SHA-256 in predpona; žeton `wlh_` + 64 hex iz dveh `gen_random_uuid` se pokaže enkrat),
   `create_ingest_token` / `revoke_ingest_token` / `get_ingest_tokens`, obsega `ingest` in `cleanup`, največ 10 aktivnih,
   120 zahtev/min na žeton, `last_used_at`. `ingest_items` hrani surov v2 izvoz, dokler ga hub ne pregleda; ob potrditvi ali
@@ -25,7 +25,7 @@
 - **Edge Functions** `ingest` (begin/chunk/finish) in `cleanup-plan` (GET načrt, POST poročilo): koda v
   `supabase/functions/_shared/handlers.ts`, `verify_jwt = false`, žeton v glavi `x-wlh-token`, zod za telo, največ 6 MB,
   brez CORS glav (skripta kliče z GM_xmlhttpRequest), napake brez notranjih podrobnosti (28000 → 401, 42501 → 403, WLH29 → 429).
-  `npm run build:functions` jih zapakira v en `index.ts` na funkcijo (brez npm odvisnosti ob namestitvi; v `.gitignore`).
+  `npm run build:functions` jih zapakira v en `index.ts` na funkcijo (koda iz `packages/domain` je vključena, zod ostane uvoz `npm:zod@<točna verzija iz packages/domain>`; v `.gitignore`).
   `functions.test.ts`: 17 testov na PGlite (žetoni, obsegi, rate limit, celoten izvoz → pregled → potrditev, ponovitve,
   izolacija tujcev, načrt, poročilo, zavrnitve).
 - **Skripta** `packages/userscript` (TypeScript, vite-plugin-monkey 8.1.1, ime »Watch Later Hub — skripta«, drug namespace kot
@@ -51,6 +51,13 @@
   umaknjen → kopija seznama, `DELETE 3`, brisanje prek menija ⋮ → zaščiten ostane → poročilo (3/3) → poslano → hub: predogled
   in potrditev (3 označeni kot odstranjeni, video 4 prisoten z »obdrži«). Preklican žeton: skripta takoj javi »Žeton ni veljaven
   ali je preklican« (401, brez ponovnih poskusov). Teki po ponovnem nalaganju strani se obnovijo iz GM shrambe.
+- **Namestitev na pravi projekt** (konektor, po potrditvi uporabnika): migracija nameščena kot `20261205200806_userscript_sync`
+  (datoteka preimenovana). Katalog: `anon` in `authenticated` ne smeta izvajati `private.ingest_*`, `service_role` natanko 5;
+  RLS na obeh novih tabelah; odjemalec ne vidi `token_hash` in nima `INSERT`. Dimni preizkus v transakciji z `ROLLBACK`
+  (žeton → begin/stage/finish → pregled v hubu → preklic → 28000; `anon` zavrnjen), po njem v bazi ni ostankov.
+  Edge Functions `ingest` in `cleanup-plan` (v1, `verify_jwt = false`): brez žetona 401, neznan žeton 401 (pot prek baze in
+  service ključa deluje), napačno telo 400, napačna metoda 405, brez CORS glav, `nosniff`. Advisors: security le
+  »Leaked Password Protection Disabled« (nastavitev Auth); performance le neuporabljena indeksa na prazni bazi.
 - **Popravljeno med preverjanjem:** PGlite worker izgubi SQLSTATE napak, zato je mock edge vračal 500 in skripta je ponavljala
   (mock zdaj kodo obnovi iz sporočila; pravi PostgREST jo vrne); besedila v hubu so omenjala gumbe, ki jih v skripti ni; »1 videov«.
 
@@ -165,7 +172,7 @@ razveljavitev v Novo ni vrnila na video; »1 sporov«/»1 videov« (slovenska dv
 
 ## Ni bilo preverjeno
 
-- **Migracija `userscript_sync` in Edge Functions na pravem projektu** — še niso nameščene (čaka na potrditev uporabnika).
+- **Edge Functions s pravim žetonom** (prvi pravi izvoz in poročilo) — preizkušeni samo z neveljavnimi žetoni, baza v transakciji.
 - **Skripta na pravem YouTubu in v pravem Tampermonkeyju** — preverjeno samo na izmišljenih straneh (jsdom in lab z GM_* nadomestki).
   Selektorji za meni ⋮, oznake »Odstrani iz …«, glavo in opozorilo o skritih videih so iz 0.9.0 in fixtur, ne iz trenutnega YouTuba.
   Ali YouTube ob počasnem brisanju pokaže CAPTCHA ali »nenavaden promet«, ni znano; prvo brisanje naj bo z nizko mejo.

@@ -1,12 +1,15 @@
-// Bundles the Edge Functions (handlers + the zod schema from packages/domain) into one file each:
+// Bundles the Edge Functions (handlers + the code they use from packages/domain) into one file each:
 //   supabase/functions/ingest/index.ts, supabase/functions/cleanup-plan/index.ts
 // Deploy them with verify_jwt = false (the token is not a JWT; the function checks it itself).
+// zod stays an import, pinned to the exact version in packages/domain (Deno resolves npm:zod@x.y.z).
 // Usage: node scripts/build-functions.mjs
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
+const zodVersion = JSON.parse(readFileSync(`${root}packages/domain/package.json`, 'utf8')).dependencies.zod;
+if (!/^\d+\.\d+\.\d+$/.test(zodVersion)) throw new Error(`zod must be pinned exactly, got ${zodVersion}`);
 const functions = { ingest: 'entry-ingest.ts', 'cleanup-plan': 'entry-cleanup-plan.ts' };
 
 for (const [name, entry] of Object.entries(functions)) {
@@ -23,10 +26,11 @@ for (const [name, entry] of Object.entries(functions)) {
       target: 'es2022',
       sourcemap: false,
       lib: { entry: `${root}supabase/functions/_shared/${entry}`, formats: ['es'], fileName: () => 'bundle.js' },
-      rolldownOptions: { output: { codeSplitting: false } },
+      rolldownOptions: { external: [/^zod(\/.*)?$/], output: { codeSplitting: false } },
     },
   });
-  const code = readFileSync(`${tmpDir}/bundle.js`, 'utf8');
+  const code = readFileSync(`${tmpDir}/bundle.js`, 'utf8').replace(/from ["']zod(\/[^"']*)?["']/g, (_m, sub = '') => `from "npm:zod@${zodVersion}${sub}"`);
+  if (/from ["'](?!npm:)[^."'/][^"']*["']/.test(code)) throw new Error(`${name}: unexpected bare import left in the bundle`);
   mkdirSync(outDir, { recursive: true });
   writeFileSync(
     `${outDir}/index.ts`,

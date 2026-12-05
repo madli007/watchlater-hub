@@ -1,6 +1,6 @@
 # Prompt 03: Watch Later Hub — nova skripta, pošiljanje v hub, brisanje
 
-> **Stanje:** ✅ izvedeno (migracija in Edge Functions čakata na namestitev)
+> **Stanje:** ✅ izvedeno, migracija in Edge Functions nameščeni
 
 Delovna mapa: `D:\Git\Brainstorm\watchlater-hub`. Najprej preberi `CLAUDE.md`, `PROGRESS.md` (tudi »Ni bilo preverjeno«)
 in `docs/nacrt.md` (poglavja 3.3, 4, 5.3 točki 1 in 3, 6), nato **dejansko stanje kode**: `packages/domain`
