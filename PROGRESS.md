@@ -41,10 +41,10 @@
 
 - `/auth/v1/settings`: registracije izklopljene, potrditev e-pošte izklopljena, anonimna prijava in drugi ponudniki izklopljeni.
 - Račun ustvarjen v dashboardu z `@watchlater.invalid` — **Supabase domeno `.invalid` sprejme**, račun je potrjen.
+- **Prava prijava (uporabnik):** prijava, osvežitev in odjava delujejo; `last_sign_in_at` zapisan, po odjavi 0 aktivnih sej v `auth.sessions`, konzola brez novih napak.
 
 ## Ni bilo preverjeno
 
-- **Prava prijava v aplikaciji** — račun obstaja (5. 12. 2026), prijave z njim še ni bilo.
 - Minimalna dolžina gesla (16) — ni vidna v javnih nastavitvah, preveri v dashboardu.
 - GitHub Actions (`deploy-pages.yml`, `backup.yml`) niso bili pognani — repo še ni pushan, zaseben repo za kopije ne obstaja.
 - `pg_dump` proti pravemu projektu prek session poolerja (pravi postopek obnovitve je preizkušen le na PGlite).
