@@ -1,0 +1,193 @@
+import type { PGlite, Transaction } from '@electric-sql/pglite';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { ACTORS, OWNER, STRANGER, asActor, createDb, seedOwner, tryQuery, type Actor } from './harness';
+
+type Op = 'select' | 'insert' | 'update' | 'delete';
+
+const OWNER_IMPORT = OWNER.slice(0, 8) + '-0000-4000-8000-00000000000A';
+const OWNER_RUN = OWNER.slice(0, 8) + '-0000-4000-8000-0000000000fA';
+
+const TABLES: Record<string, { insert: string; touch: string }> = {
+  videos: {
+    insert: `insert into public.videos (owner_id, video_id) values ('${OWNER}', 'newvideo001')`,
+    touch: 'note',
+  },
+  imports: { insert: `insert into public.imports (owner_id, source) values ('${OWNER}', 'file')`, touch: 'counts' },
+  import_items: {
+    insert: `insert into public.import_items (owner_id, import_id, video_id) values ('${OWNER}', '${OWNER_IMPORT}', 'newvideo001')`,
+    touch: 'raw',
+  },
+  import_changes: {
+    insert: `insert into public.import_changes (owner_id, import_id, video_id, change_type) values ('${OWNER}', '${OWNER_IMPORT}', 'newvideo001', 'added')`,
+    touch: 'fields',
+  },
+  saved_views: {
+    insert: `insert into public.saved_views (owner_id, name) values ('${OWNER}', 'Nov pogled')`,
+    touch: 'name',
+  },
+  action_log: { insert: `insert into public.action_log (owner_id, action) values ('${OWNER}', 'x')`, touch: 'payload' },
+  cleanup_runs: { insert: `insert into public.cleanup_runs (owner_id) values ('${OWNER}')`, touch: 'video_ids' },
+  reconciliations: {
+    insert: `insert into public.reconciliations (owner_id, cleanup_run_id) values ('${OWNER}', '${OWNER_RUN}')`,
+    touch: 'report',
+  },
+};
+
+/** What each actor is allowed to do with the OWNER's rows. */
+function expected(actor: Actor, table: string, op: Op): 'denied' | 'none' | 'allowed' {
+  if (actor.name === 'anon') return 'denied';
+  if (op === 'select') return actor.name === 'owner' ? 'allowed' : 'none';
+  if (table !== 'saved_views') return 'denied';
+  if (actor.name === 'owner') return 'allowed';
+  // stranger: insert into someone else's account violates the WITH CHECK, update/delete simply match nothing
+  return op === 'insert' ? 'denied' : 'none';
+}
+
+async function run(tx: Transaction, table: string, op: Op) {
+  const t = TABLES[table]!;
+  switch (op) {
+    case 'select':
+      return tryQuery(tx, `select 1 from public.${table} where owner_id = '${OWNER}'`);
+    case 'insert':
+      return tryQuery(tx, t.insert);
+    case 'update':
+      return tryQuery(tx, `update public.${table} set ${t.touch} = ${t.touch} where owner_id = '${OWNER}'`);
+    case 'delete':
+      return tryQuery(tx, `delete from public.${table} where owner_id = '${OWNER}'`);
+  }
+}
+
+let db: PGlite;
+
+beforeAll(async () => {
+  db = await createDb();
+  await seedOwner(db, OWNER, 'A');
+  await seedOwner(db, STRANGER, 'B');
+  // Give the owner more videos than the stranger so RPC results are distinguishable.
+  await db.exec(`
+    insert into public.videos (owner_id, video_id, decision) values
+      ('${OWNER}', 'ownerextra1', 'keep'), ('${OWNER}', 'ownerextra2', 'maybe'), ('${OWNER}', 'ownerextra3', 'delete');
+  `);
+});
+
+afterAll(async () => {
+  await db.close();
+});
+
+describe('table access matrix', () => {
+  const ops: Op[] = ['select', 'insert', 'update', 'delete'];
+  for (const actor of ACTORS) {
+    for (const table of Object.keys(TABLES)) {
+      for (const op of ops) {
+        const want = expected(actor, table, op);
+        it(`${actor.name} ${op} ${table} → ${want}`, async () => {
+          const res = await asActor(db, actor, (tx) => run(tx, table, op));
+          if (want === 'denied') {
+            expect(res.ok, JSON.stringify(res)).toBe(false);
+            if (!res.ok) expect(res.error).toMatch(/permission denied|row-level security/);
+          } else if (want === 'none') {
+            expect(res).toEqual({ ok: true, rows: 0 });
+          } else {
+            expect(res.ok, JSON.stringify(res)).toBe(true);
+            if (res.ok && !(table === 'videos' && op === 'delete')) expect(res.rows).toBeGreaterThan(0);
+          }
+        });
+      }
+    }
+  }
+
+  it('the owner cannot physically delete videos even with privileges (trigger)', async () => {
+    await expect(db.exec(`delete from public.videos where owner_id = '${OWNER}'`)).rejects.toThrow(/never physically deleted/);
+  });
+
+  it('the stranger only ever sees their own rows', async () => {
+    const stranger = ACTORS.find((a) => a.name === 'stranger')!;
+    for (const table of Object.keys(TABLES)) {
+      const rows = await asActor(db, stranger, async (tx) => (await tx.query<{ owner_id: string }>(`select owner_id from public.${table}`)).rows);
+      expect(rows.length, table).toBeGreaterThan(0);
+      expect(rows.every((r) => r.owner_id === STRANGER), table).toBe(true);
+    }
+  });
+
+  it('the stranger cannot move a saved view into the owner account', async () => {
+    const stranger = ACTORS.find((a) => a.name === 'stranger')!;
+    const res = await asActor(db, stranger, (tx) => tryQuery(tx, `update public.saved_views set owner_id = '${OWNER}'`));
+    expect(res.ok).toBe(false);
+  });
+});
+
+describe('RPC access', () => {
+  type Overview = { videos_present: number; undecided: number; marked_delete: number; pending_imports: number };
+
+  it('anon cannot call get_overview (public or private)', async () => {
+    const anon = ACTORS[0]!;
+    expect((await asActor(db, anon, (tx) => tryQuery(tx, 'select public.get_overview()'))).ok).toBe(false);
+    expect((await asActor(db, anon, (tx) => tryQuery(tx, 'select private.get_overview()'))).ok).toBe(false);
+  });
+
+  it('authenticated without sub is rejected inside the definer function', async () => {
+    const ghost: Actor = { name: 'ghost', role: 'authenticated', sub: null };
+    const res = await asActor(db, ghost, (tx) => tryQuery(tx, 'select public.get_overview()'));
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.error).toMatch(/not authenticated/);
+  });
+
+  it('each user only gets their own summary', async () => {
+    const get = (actor: Actor) =>
+      asActor(db, actor, async (tx) => (await tx.query<{ o: Overview }>('select public.get_overview() as o')).rows[0]!.o);
+    const owner = await get(ACTORS[2]!);
+    const stranger = await get(ACTORS[1]!);
+    expect(owner).toMatchObject({ videos_present: 5, undecided: 1, marked_delete: 2, pending_imports: 0 });
+    expect(stranger).toMatchObject({ videos_present: 2, undecided: 1, marked_delete: 1, pending_imports: 0 });
+  });
+
+  it('helper functions in private are not callable by clients', async () => {
+    for (const actor of ACTORS) {
+      const res = await asActor(db, actor, (tx) => tryQuery(tx, 'select private.require_user()'));
+      expect(res.ok, actor.name).toBe(false);
+    }
+  });
+});
+
+describe('catalog guards (catch future migrations that forget something)', () => {
+  it('every table in public has RLS enabled', async () => {
+    const res = await db.query<{ relname: string }>(`
+      select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity`);
+    expect(res.rows).toEqual([]);
+  });
+
+  it('anon has no privileges on any public table', async () => {
+    const res = await db.query(`
+      select table_name, privilege_type from information_schema.role_table_grants
+      where grantee = 'anon' and table_schema in ('public', 'private')`);
+    expect(res.rows).toEqual([]);
+  });
+
+  it('authenticated may only write saved_views directly', async () => {
+    const res = await db.query<{ table_name: string }>(`
+      select distinct table_name from information_schema.role_table_grants
+      where grantee = 'authenticated' and table_schema = 'public' and privilege_type <> 'SELECT'`);
+    expect(res.rows.map((r) => r.table_name)).toEqual(['saved_views']);
+  });
+
+  it('no function in public or private is executable by anon or PUBLIC', async () => {
+    const res = await db.query<{ fn: string }>(`
+      select p.oid::regprocedure::text as fn from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname in ('public', 'private')
+        and (has_function_privilege('anon', p.oid, 'execute'))`);
+    expect(res.rows).toEqual([]);
+  });
+
+  it('security definer functions live only in private and pin search_path', async () => {
+    const res = await db.query<{ fn: string; schema: string; config: string[] | null }>(`
+      select p.oid::regprocedure::text as fn, n.nspname as schema, p.proconfig as config
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname in ('public', 'private') and p.prosecdef`);
+    expect(res.rows.length).toBeGreaterThan(0);
+    for (const row of res.rows) {
+      expect(row.schema, row.fn).toBe('private');
+      expect(row.config ?? [], row.fn).toContain('search_path=""');
+    }
+  });
+});

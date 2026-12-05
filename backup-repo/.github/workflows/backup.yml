@@ -1,0 +1,80 @@
+# Daily backup of the Watch Later Hub database. Lives in a SEPARATE PRIVATE repository
+# (never in the public app repo: workflow artifacts and files of a public repo are downloadable by anyone).
+# The same run keeps the free Supabase project from pausing.
+name: Varnostna kopija
+
+on:
+  schedule:
+    - cron: '17 3 * * *' # every day 03:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Namesti pg_dump 17 (enaka glavna verzija kot Supabase)
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-17
+          /usr/lib/postgresql/17/bin/pg_dump --version
+
+      - name: Keep-alive (REST)
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          curl -fsS -o /dev/null -w 'auth health: %{http_code}\n' "$SUPABASE_URL/auth/v1/health" -H "apikey: $SUPABASE_PUBLISHABLE_KEY"
+
+      - name: pg_dump
+        env:
+          # Session pooler connection string (IPv4), e.g.
+          # postgresql://postgres.<ref>:<password>@aws-0-eu-central-1.pooler.supabase.com:5432/postgres
+          DATABASE_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          set -euo pipefail
+          PG=/usr/lib/postgresql/17/bin
+          day=$(date -u +%F)
+          dir="backups/daily/$day"
+          mkdir -p "$dir"
+          # Schema (for reference; restore uses the migrations from the app repo).
+          $PG/pg_dump "$DATABASE_URL" --schema-only --schema=public --schema=private --no-owner --no-privileges \
+            | gzip -9 > "$dir/schema.sql.gz"
+          # Data — same flags as supabase/tests/restore.test.ts (BACKUP_DUMP_ARGS) in the app repo.
+          $PG/pg_dump "$DATABASE_URL" --data-only --schema=public --no-owner --no-privileges --inserts --rows-per-insert=500 \
+            | gzip -9 > "$dir/data.sql.gz"
+          # Sanity checks: non-empty and contains the expected header.
+          gzip -t "$dir/data.sql.gz"
+          zcat "$dir/data.sql.gz" | head -n 40 | grep -q 'PostgreSQL database dump'
+          $PG/psql "$DATABASE_URL" -Atc "select 'videos=' || count(*) from public.videos" > "$dir/counts.txt"
+          $PG/psql "$DATABASE_URL" -Atc "select 'imports=' || count(*) from public.imports" >> "$dir/counts.txt"
+          $PG/psql "$DATABASE_URL" -Atc "select 'owner=' || id from auth.users order by created_at" >> "$dir/counts.txt"
+          cat "$dir/counts.txt"
+          # First day of the month → monthly copy.
+          if [ "$(date -u +%d)" = "01" ]; then
+            mkdir -p backups/monthly
+            cp -r "$dir" "backups/monthly/$(date -u +%Y-%m)"
+          fi
+
+      - name: Počisti stare kopije (30 dnevnih, 12 mesečnih)
+        run: bash scripts/prune.sh backups 30 12
+
+      - name: Commit
+        run: |
+          git config user.name "backup-bot"
+          git config user.email "backup-bot@users.noreply.github.com"
+          git add -A backups
+          git commit -m "Varnostna kopija $(date -u +%F)" || echo "Ni sprememb"
+          git push

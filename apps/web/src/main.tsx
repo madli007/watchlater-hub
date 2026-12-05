@@ -1,0 +1,74 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { createHashRouter, Navigate } from 'react-router';
+import { RouterProvider } from 'react-router/dom';
+import { Toaster } from 'sonner';
+import { AuthProvider } from './auth/AuthProvider';
+import { AppLayout } from './components/AppLayout';
+import { ConfigError } from './components/ConfigError';
+import { RequireAuth } from './components/RequireAuth';
+import { UpdatePrompt } from './components/UpdatePrompt';
+import { createBackend } from './lib/config';
+import { InboxPage } from './pages/InboxPage';
+import { CleanupPage, ImportPage, TriagePage } from './pages/EmptyPages';
+import { LoginPage } from './pages/LoginPage';
+import { SettingsPage } from './pages/SettingsPage';
+import { applyInitialTheme, ThemeProvider, useTheme } from './theme';
+import './index.css';
+
+applyInitialTheme();
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: { staleTime: 30_000, retry: 1, refetchOnWindowFocus: true },
+  },
+});
+
+// Hash router: GitHub Pages has no SPA fallback and the repo path is not hard-coded anywhere.
+const router = createHashRouter([
+  { path: '/prijava', element: <LoginPage /> },
+  {
+    path: '/',
+    element: (
+      <RequireAuth>
+        <AppLayout />
+      </RequireAuth>
+    ),
+    children: [
+      { index: true, element: <Navigate to="/novo" replace /> },
+      { path: 'novo', element: <InboxPage /> },
+      { path: 'triage', element: <TriagePage /> },
+      { path: 'ciscenje', element: <CleanupPage /> },
+      { path: 'uvoz', element: <ImportPage /> },
+      { path: 'nastavitve', element: <SettingsPage /> },
+      { path: '*', element: <Navigate to="/novo" replace /> },
+    ],
+  },
+]);
+
+function ThemedToaster() {
+  const { preference } = useTheme();
+  return <Toaster theme={preference} position="bottom-center" offset={{ bottom: 88 }} mobileOffset={{ bottom: 88 }} />;
+}
+
+const config = createBackend();
+const root = createRoot(document.getElementById('root')!);
+
+root.render(
+  <StrictMode>
+    <ThemeProvider>
+      {config.ok ? (
+        <QueryClientProvider client={queryClient}>
+          <AuthProvider backend={config.backend}>
+            <RouterProvider router={router} />
+          </AuthProvider>
+        </QueryClientProvider>
+      ) : (
+        <ConfigError missing={config.missing} invalid={config.invalid} />
+      )}
+      <ThemedToaster />
+      {import.meta.env.PROD ? <UpdatePrompt /> : null}
+    </ThemeProvider>
+  </StrictMode>,
+);

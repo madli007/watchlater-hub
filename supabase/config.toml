@@ -1,0 +1,24 @@
+# Supabase CLI config (reference for `supabase link` / `supabase config push`).
+# The hosted project must have the same auth settings — see README ("Nastavitev Supabase").
+project_id = "watchlater-hub"
+
+[auth]
+site_url = "https://madli007.github.io/watchlater-hub/"
+additional_redirect_urls = []
+# Nobody can sign up. The single account is created by hand in the dashboard.
+enable_signup = false
+enable_anonymous_sign_ins = false
+minimum_password_length = 16
+password_requirements = "lower_upper_letters_digits"
+jwt_expiry = 3600
+
+[auth.email]
+enable_signup = false
+enable_confirmations = false
+
+[auth.mfa]
+# No 2FA (decision 2026-12-05).
+max_enrolled_factors = 0
+[auth.mfa.totp]
+enroll_enabled = false
+verify_enabled = false

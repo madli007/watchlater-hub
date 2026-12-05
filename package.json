@@ -1,0 +1,37 @@
+{
+  "name": "watchlater-hub",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w @wlh/web",
+    "dev:mock": "npm run dev:mock -w @wlh/web",
+    "build": "npm run build -w @wlh/web",
+    "preview": "npm run preview -w @wlh/web",
+    "test": "vitest run --project domain --project web",
+    "test:db": "vitest run --project db",
+    "lint": "eslint .",
+    "typecheck": "tsc -p packages/domain --noEmit && tsc -p apps/web --noEmit && tsc -p supabase/tests --noEmit",
+    "check": "npm run lint && npm run typecheck && npm run test && npm run test:db && npm run build"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.1",
+    "@electric-sql/pglite-tools": "0.5.1",
+    "@eslint/js": "10.0.1",
+    "@types/node": "24.19.4",
+    "eslint": "10.16.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "globals": "17.15.0",
+    "jsdom": "31.0.1",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.74.0",
+    "vitest": "5.1.2"
+  }
+}

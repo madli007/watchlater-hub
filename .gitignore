@@ -1,0 +1,54 @@
+# OS/editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Logs
+*.log
+npm-debug.log*
+
+# Dependencies/build output
+node_modules/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+
+# Local env/config (secrets, database URLs, keys)
+.env
+.env.*
+!.env.example
+supabase/.temp/
+supabase/.branches/
+
+# Database dumps / backups (never in this public repo)
+*.dump
+*.sql.gz
+backups/
+
+# Tampermonkey/browser export backups
+*.bak
+*.tmp
+*.user.js.bak
+
+# Personal Watch Later exports and local triage output
+.personal-exports-backup/
+local-exports/
+watchlater_export*.json
+watchlater_export*.csv
+watchlater_keep_maybe*.json
+watchlater_delete_candidates*.json
+watchlater_tagged_all*.json
+watchlater_decisions*.json
+watchlater_workspace*.json
+watchlater_dry_run_report*.json
+watchlater_pre_delete_backup*.json
+watchlater_execution_plan*.json
+watchlater_execution_report*.json
+watchlater_reconciliation*.json
+watchlater-hub-backup*.json
+delete-urls*.txt
+
+# Claude Code local settings
+.claude/settings.local.json

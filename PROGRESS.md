@@ -1,0 +1,49 @@
+# PROGRESS — Watch Later Hub
+
+## Načrt
+
+- [x] **01 osnova** — repo, baza z RLS, prijava (brez 2FA), ogrodje UI, PWA, objava, varnostne kopije
+- [ ] **02 uvoz in triage** — domena, uvoz s predogledom, triage (računalnik + telefon), razveljavitev, čiščenje
+- [ ] **03** — nova skripta, pošiljanje v hub, brisanje in potrditev
+- [ ] **04** — pravila, serije, statistika, plani, nove funkcije
+
+## Dnevnik
+
+### 2026-12-05 — prompt 01
+
+- **Odločitev uporabnika: brez 2FA/TOTP.** Prijava je uporabniško ime + geslo. Politike ne preverjajo `aal2`.
+  Načrt (`docs/nacrt.md`) in prompti so posodobljeni.
+- Repo: npm workspaces (`apps/web`, `packages/domain`), remote `origin` = `github.com/madli007/watchlater-hub` (brez pusha).
+- Supabase projekt **`watchlater-hub`** (ref `wbdblbodrsifozyosdny`, eu-central-1, 0 $/mesec) ustvarjen prek konektorja.
+  Migracija `20261205172028_init.sql` nameščena. Advisors: security brez opozoril; performance samo
+  »unused index« (prazna baza, pričakovano).
+- Shema: `videos`, `imports`, `import_items`, `import_changes`, `saved_views`, `action_log`, `cleanup_runs`, `reconciliations`.
+  Ključ `videos` = `(owner_id, video_id)`, vse tuje povezave vsebujejo `owner_id`. `version` se poveča ob vsakem update.
+  Brisanje videov blokira sprožilec. Edini RPC zaenkrat: `get_overview` (povzetek za prazna stanja).
+- Testi dostopa (`npm run test:db`, PGlite): anon / tujec / lastnik × 8 tabel × select/insert/update/delete + RPC,
+  katalog-preverjanja (RLS povsod, anon brez pravic, `security definer` samo v `private` s praznim `search_path`).
+  `sabotage.test.ts` dokaže, da odstranjena politika / dodan grant / izklopljen RLS pušča podatke.
+- **Ista matrika na pravem projektu** (konektor, lažni JWT claimi, en blok, ki se na koncu razveljavi): enaki rezultati;
+  po preizkusu 0 uporabnikov in 0 vrstic.
+- Obnovitev: `restore.test.ts` — `pg_dump` (PGlite, isti parametri kot `backup-repo`) → prazna baza → nov ID uporabnika
+  → enako število vrstic, tuji ključi držijo, RLS deluje. `scripts/prune.sh` preizkušen na 40 dnevnih/14 mesečnih mapah.
+- UI: Vite 8 + React 19 + Tailwind 4, hash router, TanStack Query, cmdk (Ctrl+K), sonner, vite-plugin-pwa (prompt za
+  posodobitev, brez predpomnjenja Supabasea), CSP v `<meta>` (samo v buildu). Svetla/temna tema po sistemu + ročni preklop.
+- Brskalnik (mock): napačno geslo, pravilno geslo, osvežitev, Ctrl+K, potekla seja → prijava → vrnitev na isto stran,
+  »Odjavi povsod«, svetla tema, 375×812 (gumbi ≥ 44 px, brez vodoravnega drsenja) in namizje, fokusna obroba.
+  Popravljeno med preverjanjem: `.pt-safe` je povozil `pt-10` (odrezan naslov), na Windows je pisalo ⌘K.
+- Build pod `/preizkus/`: navigacija, service worker (scope `/preizkus/`), relativen manifest, CSP; prijava proti
+  pravemu Supabaseu z neobstoječim računom vrne »Napačno uporabniško ime ali geslo« (povezava skozi CSP deluje).
+- `scripts/scan-build.mjs` preišče build (secret ključi, JWT z vlogo ≠ anon, povezave do baze, mock, source mape);
+  preizkušeno tudi z namerno podtaknjeno skrivnostjo.
+
+## Ni bilo preverjeno
+
+- **Prava prijava** — v projektu še ni računa (ustvari ga uporabnik). Ni preverjeno, ali Supabase sprejme
+  `@watchlater.invalid` pri ustvarjanju uporabnika v dashboardu (rezerva: `.test`, glej README).
+- Izklop registracij in minimalna dolžina gesla na projektu (dashboard; konektor tega ne nastavlja).
+  **Dokler registracije niso izklopljene, se lahko kdorkoli registrira** — vidi pa samo svoje (prazne) podatke.
+- GitHub Actions (`deploy-pages.yml`, `backup.yml`) niso bili pognani — repo še ni pushan, zaseben repo za kopije ne obstaja.
+- `pg_dump` proti pravemu projektu prek session poolerja (pravi postopek obnovitve je preizkušen le na PGlite).
+- Namestitev PWA na pravem telefonu in obvestilo »Na voljo je nova različica« (potrebuje dve objavi).
+- Velikost JS: 784 kB (233 kB gzip). Sprejemljivo za zasebno aplikacijo; razdelitev kode v promptu 02, če bo treba.

@@ -1,0 +1,97 @@
+import { Search } from 'lucide-react';
+import { useState } from 'react';
+import { NavLink, Outlet } from 'react-router';
+import { useAuth } from '@/auth/AuthProvider';
+import { emailToUsername } from '@wlh/domain';
+import { NAV_ITEMS } from '@/nav';
+import { cn } from '@/lib/utils';
+import { CommandPalette } from './CommandPalette';
+
+const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
+
+export function AppLayout() {
+  const { session } = useAuth();
+  const [paletteOpen, setPaletteOpen] = useState(false);
+
+  return (
+    <div className="flex min-h-full">
+      <a
+        href="#main"
+        onClick={(e) => {
+          e.preventDefault();
+          document.getElementById('main')?.focus();
+        }}
+        className="sr-only z-50 rounded-lg bg-accent px-3 py-2 text-accent-fg focus:not-sr-only focus:fixed focus:left-3 focus:top-3"
+      >
+        Preskoči na vsebino
+      </a>
+
+      {/* Desktop sidebar */}
+      <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r border-border bg-surface md:flex">
+        <div className="px-5 pb-4 pt-5">
+          <p className="text-base font-semibold tracking-tight">Watch Later Hub</p>
+          <p className="truncate text-xs text-muted">{emailToUsername(session?.email)}</p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setPaletteOpen(true)}
+          className="mx-3 mb-3 flex min-h-10 items-center gap-2 rounded-lg border border-border px-3 text-sm text-muted hover:bg-surface-2"
+        >
+          <Search className="size-4" aria-hidden />
+          <span className="flex-1 text-left">Pojdi na …</span>
+          <kbd className="rounded border border-border px-1.5 text-[11px]">{isMac ? '⌘K' : 'Ctrl K'}</kbd>
+        </button>
+        <nav aria-label="Glavna navigacija" className="flex flex-1 flex-col gap-1 px-3">
+          {NAV_ITEMS.map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              className={({ isActive }) =>
+                cn(
+                  'flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors',
+                  isActive ? 'bg-accent-soft text-accent' : 'text-muted hover:bg-surface-2 hover:text-text',
+                )
+              }
+            >
+              <item.icon className="size-4" aria-hidden />
+              {item.label}
+            </NavLink>
+          ))}
+        </nav>
+      </aside>
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <main id="main" tabIndex={-1} className="mx-auto w-full max-w-5xl flex-1 px-4 pb-28 pt-[max(1.5rem,env(safe-area-inset-top))] outline-none md:px-8 md:pb-10 md:pt-10">
+          <Outlet />
+        </main>
+      </div>
+
+      {/* Mobile bottom navigation */}
+      <nav
+        aria-label="Glavna navigacija"
+        className="fixed inset-x-0 pb-[env(safe-area-inset-bottom)] bottom-0 z-30 border-t border-border bg-surface/95 backdrop-blur md:hidden"
+      >
+        <ul className="grid grid-cols-5">
+          {NAV_ITEMS.map((item) => (
+            <li key={item.to}>
+              <NavLink
+                to={item.to}
+                className={({ isActive }) =>
+                  cn(
+                    'flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-medium',
+                    isActive ? 'text-accent' : 'text-muted',
+                  )
+                }
+              >
+                <item.icon className="size-5" aria-hidden />
+                {item.label}
+              </NavLink>
+            </li>
+          ))}
+        </ul>
+      </nav>
+
+      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
+    </div>
+  );
+}
