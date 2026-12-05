@@ -146,7 +146,7 @@ as $$
     select t, ord from (
       select t, ord, row_number() over (partition by lower(t) order by ord) as rn
       from (
-        select left(btrim(regexp_replace(x, '[\s ]+', ' ', 'g')), 50) as t, ord
+        select left(btrim(regexp_replace(x, '[\s\u00a0\u202f]+', ' ', 'g')), 50) as t, ord
         from unnest(coalesce(p, '{}'::text[])) with ordinality as u(x, ord)
       ) a
       where t <> ''
@@ -188,7 +188,7 @@ begin
     result := coalesce((
       select array_agg(t order by ord) from unnest(result) with ordinality as u(t, ord)
       where lower(t) not in (
-        select lower(left(btrim(regexp_replace(x, '[\s ]+', ' ', 'g')), 50))
+        select lower(left(btrim(regexp_replace(x, '[\s\u00a0\u202f]+', ' ', 'g')), 50))
         from unnest(private.jsonb_text_array(p_patch -> 'remove_tags')) as r(x)
       )
     ), '{}'::text[]);

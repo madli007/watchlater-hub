@@ -15,7 +15,7 @@
   (SL/EN, sredina enote, nikoli `Date.now()`), neprepoznano ostane `null` z izvirnim besedilom; ključ kanala `UC…`, sicer handle;
   prstni odtis, neveljavni in podvojeni, novi/odstranjeni/vrnjeni/spremenjeni, opozorila (≥ 35 % odstranjenih, manjka glede na
   `reportedTotal`, isti uvoz, starejši od zadnjega); filtri v URL-ju, razvrščanje, načrt čiščenja, poročilo skripte, kopija (JSON).
-- **Baza:** migracija `20261205200000_import_triage.sql` (**še ni nameščena** na pravi projekt). RPC: `begin_import`,
+- **Baza:** migracija `20261205185000_import_triage.sql` (nameščena na pravi projekt, glej spodaj). RPC: `begin_import`,
   `stage_import_items` (kosi po 2.000, največ 5.000), `commit_import` (ena transakcija, preverjanje izhodišča, advisory lock,
   ponovljiv), `discard_import`, `apply_decisions` (`version`, spori, ID ukaza), `undo_action` (tudi skupna dejanja, preskoči
   medtem spremenjene), `create/update/approve/mark_exported/cancel` za načrt čiščenja, `commit_reconciliation`, `restore_backup`,
@@ -64,6 +64,14 @@ Potekla seja med neshranjenimi spremembami → prijava pokaže »Neshranjene spr
 Kopija: prenos, zamenjava (zaklenjena do prenosa + potrditve) in prazen račun → enak `md5` stanja. 375×812 in 1280×800,
 svetla in temna tema, tipkovnica (fokusna obroba), sintetičen poteg (desno = obdrži, z roba se ne sproži). Konzola: samo 404
 sličic za izmišljene ID-je (pri pravih videih jih ni, pri izbrisanih se slika skrije).
+
+**Namestitev na pravi projekt** (konektor): migracija nameščena kot `20261205185000_import_triage` (datoteka preimenovana).
+Pred namestitvijo je bila baza prazna (0 videov). Preverjeno: anon nima `execute` na nobeni funkciji v `public` ali `private`,
+vse `security definer` imajo prazen `search_path`. Dimni preizkus v transakciji, ki se razveljavi (izmišljen uporabnik):
+uvoz (nevidno pred potrditvijo, ponovljena potrditev = `replayed`), odločitev, spor zaradi `version`, razveljavitev, drugi uvoz
+(zastarelo izhodišče zavrnjeno; odstranjen video ohrani odločitev in opombo), oznaka z NBSP se normalizira, anon zavrnjen.
+Po preizkusu: 1 uporabnik, 0 vrstic. Advisors: performance samo »unused index« (prazna baza); security »Leaked password protection
+disabled« (nastavitev Auth, ni povezana z migracijo). Regex za oznake zdaj uporablja `\u00a0\u202f` namesto dobesednega NBSP.
 
 **Popravljeno med preverjanjem:** potekla seja je ob preusmeritvi na prijavo izgubila neshranjene odločitve (čakalna vrsta zdaj
 preživi prijavo); generator izmišljenih podatkov je pri zamiku dal vsem videom nove podatke (lažno »spremenjeni«); na telefonu so
@@ -116,8 +124,8 @@ razveljavitev v Novo ni vrnila na video; »1 sporov«/»1 videov« (slovenska dv
 - Obnovitev iz prave kopije v novo bazo (postopek je preizkušen le na PGlite; prava kopija je zaenkrat prazna).
 - Namestitev PWA na pravem telefonu in obvestilo »Na voljo je nova različica« (potrebuje dve objavi).
 - Velikost JS: glavni del 893 kB (265 kB gzip), strani Triage/Uvoz/Čiščenje/Zgodovina ločeno. Sprejemljivo za zasebno aplikacijo.
-- **Prompt 02 na pravem projektu:** migracija `20261205200000_import_triage.sql` ni nameščena; uvoz 20k proti Supabaseu
-  (omejitev velikosti zahteve ~kosi po 2.000 ≈ 1 MB, `statement_timeout` 8 s za `commit_import` in `restore_backup`) ni izmerjen.
+- Uvoz 20k proti pravemu Supabaseu (velikost zahteve: kos 2.000 ≈ 1 MB; `statement_timeout` 8 s za `commit_import` in
+  `restore_backup`) ni izmerjen — preizkusi s prvim pravim uvozom.
 - Dotik na pravem telefonu (poteg, dolg pritisk, sistemska kretnja »nazaj«, vrnitev iz aplikacije YouTube) — preverjeno samo s
   sintetičnimi dogodki in emulacijo 375×812.
 - Pravi export in pravo poročilo skripte (testi in brskalnik uporabljajo izmišljene podatke; skladnost s skripto 0.9.0 preverja test s pravo kodo skripte).
