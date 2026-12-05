@@ -42,11 +42,15 @@
 - `/auth/v1/settings`: registracije izklopljene, potrditev e-pošte izklopljena, anonimna prijava in drugi ponudniki izklopljeni.
 - Račun ustvarjen v dashboardu z `@watchlater.invalid` — **Supabase domeno `.invalid` sprejme**, račun je potrjen.
 - **Prava prijava (uporabnik):** prijava, osvežitev in odjava delujejo; `last_sign_in_at` zapisan, po odjavi 0 aktivnih sej v `auth.sessions`, konzola brez novih napak.
+- Push na GitHub; vklopljen Pages (vir: Actions), nastavljeni *Variables*. `deploy-pages.yml` uspešen (lint, typecheck,
+  testi, test:db, build, preiskava, objava). https://madli007.github.io/watchlater-hub/ odpre prijavo, CSP vsebuje projekt,
+  service worker pod `/watchlater-hub/`, konzola brez napak. Opozorilo Actions: `configure-pages@v5`/`deploy-pages@v4` še na Node 20.
 
 ## Ni bilo preverjeno
 
 - Minimalna dolžina gesla (16) — ni vidna v javnih nastavitvah, preveri v dashboardu.
-- GitHub Actions (`deploy-pages.yml`, `backup.yml`) niso bili pognani — repo še ni pushan, zaseben repo za kopije ne obstaja.
+- `backup.yml` ni bil pognan — zaseben repo za kopije še ne obstaja.
+- Supabase *Site URL* (`https://madli007.github.io/watchlater-hub/`) nastavi uporabnik.
 - `pg_dump` proti pravemu projektu prek session poolerja (pravi postopek obnovitve je preizkušen le na PGlite).
 - Namestitev PWA na pravem telefonu in obvestilo »Na voljo je nova različica« (potrebuje dve objavi).
 - Velikost JS: 784 kB (233 kB gzip). Sprejemljivo za zasebno aplikacijo; razdelitev kode v promptu 02, če bo treba.
