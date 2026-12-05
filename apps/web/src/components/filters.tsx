@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bookmark, Search, SlidersHorizontal, Star, Trash2 } from 'lucide-react';
+import { Command } from 'cmdk';
+import { Bookmark, Check, Search, SlidersHorizontal, Star, Trash2, Tv, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import {
@@ -60,22 +61,10 @@ function numberOrNull(v: string): number | null {
 }
 
 export function AdvancedFilters({ filters, onChange, videos }: { filters: Filters; onChange(f: Filters): void; videos: readonly VideoRow[] }) {
-  const channels = useMemo(() => channelOptions(videos), [videos]);
   const tags = useMemo(() => tagOptions(videos), [videos]);
   const set = <K extends keyof Filters>(key: K, value: Filters[K]) => onChange({ ...filters, [key]: value });
   return (
     <div className="grid gap-4 sm:grid-cols-2">
-      <div className="space-y-1 sm:col-span-2">
-        <Label htmlFor="f-channel">Kanal</Label>
-        <Select id="f-channel" value={filters.channel ?? ''} onChange={(e) => set('channel', e.target.value || null)}>
-          <option value="">Vsi kanali</option>
-          {channels.map((c) => (
-            <option key={c.key} value={c.key}>
-              {c.label} ({c.count})
-            </option>
-          ))}
-        </Select>
-      </div>
       <div className="space-y-1">
         <Label htmlFor="f-tag">Oznaka</Label>
         <Select id="f-tag" value={filters.tag ?? ''} onChange={(e) => set('tag', e.target.value || null)}>
@@ -155,6 +144,91 @@ export function AdvancedFilters({ filters, onChange, videos }: { filters: Filter
   );
 }
 
+const AVATAR_TONES = ['bg-sky-500', 'bg-emerald-500', 'bg-amber-500', 'bg-rose-500', 'bg-violet-500', 'bg-teal-500', 'bg-orange-500', 'bg-indigo-500'];
+
+/** Letter avatar with a stable colour per channel (the export has no channel pictures). */
+export function ChannelAvatar({ label, channelKey, className }: { label: string; channelKey: string; className?: string }) {
+  let h = 0;
+  for (const ch of channelKey) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  const letter = label.replace(/^@/, '').trim().charAt(0).toUpperCase() || '?';
+  return (
+    <span aria-hidden className={cn('flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white', AVATAR_TONES[h % AVATAR_TONES.length], className)}>
+      {letter}
+    </span>
+  );
+}
+
+const pickerItem =
+  'flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-2 text-sm text-text data-[selected=true]:bg-accent-soft data-[selected=true]:text-accent';
+
+/** Channel filter as its own button next to the search: a searchable list of channels, sorted by count. */
+export function ChannelPicker({ value, onChange, videos, compact = false }: { value: string | null; onChange(v: string | null): void; videos: readonly VideoRow[]; compact?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const channels = useMemo(() => channelOptions(videos), [videos]);
+  const current = value ? channels.find((c) => c.key === value) : undefined;
+  const label = current?.label ?? (value ? 'Kanal ni na seznamu' : null);
+  const pick = (v: string | null) => {
+    onChange(v);
+    setOpen(false);
+    setSearch('');
+  };
+  return (
+    <>
+      <div className="flex min-w-0 items-center">
+        <Button
+          variant="secondary"
+          onClick={() => setOpen(true)}
+          aria-label={label ? `Kanal: ${label} (zamenjaj)` : 'Izberi kanal'}
+          className={cn('min-w-0', label && 'rounded-r-none border-accent/60 bg-accent-soft text-accent hover:bg-accent-soft')}
+        >
+          {current ? <ChannelAvatar label={current.label} channelKey={current.key} className="size-5 text-[10px]" /> : <Tv className="size-4" aria-hidden />}
+          {label ? <span className={cn('truncate', compact ? 'max-w-24' : 'max-w-48')}>{label}</span> : compact ? null : 'Kanal'}
+        </Button>
+        {label ? (
+          <Button variant="secondary" size="icon" className="rounded-l-none border-l-0 border-accent/60 bg-accent-soft text-accent hover:bg-accent-soft" aria-label="Počisti kanal" onClick={() => onChange(null)}>
+            <X className="size-4" aria-hidden />
+          </Button>
+        ) : null}
+      </div>
+      <Dialog open={open} onOpenChange={setOpen} title="Kanal" description={`${channels.length.toLocaleString('sl-SI')} kanalov na seznamu, razvrščeni po številu videov.`} sheet>
+        <Command label="Kanali" className="-mx-2">
+          <div className="relative mx-2 mb-2">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden />
+            <Command.Input
+              value={search}
+              onValueChange={setSearch}
+              autoFocus={!compact}
+              placeholder="Išči kanal …"
+              className="min-h-11 w-full rounded-lg border border-border bg-surface pl-9 pr-3 text-base outline-none focus:border-accent sm:text-sm"
+            />
+          </div>
+          <Command.List className="max-h-[55dvh] overflow-y-auto px-2">
+            <Command.Empty className="px-3 py-6 text-center text-sm text-muted">Ni takega kanala.</Command.Empty>
+            {!search ? (
+              <Command.Item value="__all" onSelect={() => pick(null)} className={pickerItem}>
+                <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-surface-2">
+                  <Tv className="size-4 text-muted" aria-hidden />
+                </span>
+                <span className="flex-1">Vsi kanali</span>
+                {!value ? <Check className="size-4" aria-hidden /> : null}
+              </Command.Item>
+            ) : null}
+            {channels.map((c) => (
+              <Command.Item key={c.key} value={`${c.label} ${c.key}`} onSelect={() => pick(c.key)} className={pickerItem}>
+                <ChannelAvatar label={c.label} channelKey={c.key} />
+                <span className="min-w-0 flex-1 truncate">{c.label}</span>
+                <span className="tabular-nums text-xs text-muted">{c.count.toLocaleString('sl-SI')}</span>
+                {value === c.key ? <Check className="size-4" aria-hidden /> : null}
+              </Command.Item>
+            ))}
+          </Command.List>
+        </Command>
+      </Dialog>
+    </>
+  );
+}
+
 export function SortSelect({ value, onChange }: { value: Filters['sort']; onChange(v: Filters['sort']): void }) {
   return (
     <Select aria-label="Razvrsti" value={value} onChange={(e) => onChange(e.target.value as Filters['sort'])} className="w-auto">
@@ -184,11 +258,12 @@ export function FilterBar({
 }) {
   const [open, setOpen] = useState(false);
   const [viewsOpen, setViewsOpen] = useState(false);
-  const n = activeFilterCount({ ...filters, q: '', decisions: [] });
+  // The channel has its own button next to the search, so it is not counted in "Filtri".
+  const n = activeFilterCount({ ...filters, q: '', decisions: [], channel: null });
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-48 flex-1">
+        <div className={cn('relative flex-1', compact ? 'min-w-36' : 'min-w-48')}>
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden />
           <Input
             id="triage-search"
@@ -203,6 +278,7 @@ export function FilterBar({
             className="pl-9"
           />
         </div>
+        <ChannelPicker value={filters.channel} onChange={(channel) => onChange({ ...filters, channel })} videos={videos} compact={compact} />
         <Button variant="secondary" onClick={() => setOpen(true)} aria-label={`Filtri${n ? ` (${n} vklopljenih)` : ''}`}>
           <SlidersHorizontal className="size-4" aria-hidden />
           {compact ? null : 'Filtri'}

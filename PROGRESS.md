@@ -9,6 +9,12 @@
 
 ## Dnevnik
 
+### 2026-12-05 — popravek filtra kanala
+
+- Kanal je samostojen gumb ob iskanju (Triage), ne več v »Filtri«: ikona, iskalni seznam kanalov s črkovnim avatarjem in
+  številom videov, izbrani kanal v gumbu z »×«. Iskanje se na računalniku samo fokusira, na telefonu ne (tipkovnica).
+  Preverjeno v brskalniku (mock), namizje in 375 px. Osnutek prompta 05 (tematike: Marvel, Gospodar prstanov …).
+
 ### 2026-12-05 — prompt 03
 
 - **Baza:** migracija `20261205200806_userscript_sync.sql` (nameščena na pravi projekt, glej spodaj).
