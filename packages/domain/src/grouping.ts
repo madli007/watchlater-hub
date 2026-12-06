@@ -253,8 +253,21 @@ export type GroupingResult = {
   byId: Map<string, VideoGroup>;
 };
 
-function displayTitle(base: string): string {
-  return base ? base[0]!.toUpperCase() + base.slice(1) : 'Povezani videi';
+/** Series name for display: the words of `base` as written in a member title (keeps diacritics and case). */
+function displayTitle(base: string, titles: readonly string[] = []): string {
+  if (!base) return 'Povezani videi';
+  const want = base.split(' ');
+  for (const title of titles) {
+    const raw = words(cleanText(title)).split(' ');
+    const folded = raw.map((w) => foldText(w));
+    for (let i = 0; i + want.length <= raw.length; i++) {
+      if (want.every((w, j) => folded[i + j] === w)) {
+        const found = raw.slice(i, i + want.length).join(' ');
+        return found[0]!.toUpperCase() + found.slice(1);
+      }
+    }
+  }
+  return base[0]!.toUpperCase() + base.slice(1);
 }
 
 function episodeKey(v: VideoRow, minSeason: number): [number, number] | null {
@@ -354,7 +367,7 @@ export function buildGroups(videos: readonly VideoRow[], overrides: readonly Gro
     groups.push({
       id: 'series:' + hash64([key]),
       kind: 'series',
-      title: s.aliasTitle || displayTitle(s.base),
+      title: s.aliasTitle || displayTitle(s.base, s.members.map((m) => m.title)),
       channelKey: s.ck,
       channelLabel: channelLabel(s.members[0]!),
       base: s.base,
@@ -448,7 +461,7 @@ export function buildGroups(videos: readonly VideoRow[], overrides: readonly Gro
     current.push({
       id: `${o.kind}:${o.id}`,
       kind: 'manual',
-      title: cleanText(o.payload.title) || displayTitle(parsed.get(first.video_id)!.p.base) || first.title,
+      title: cleanText(o.payload.title) || displayTitle(parsed.get(first.video_id)!.p.base, [first.title]) || first.title,
       channelKey: channels.size === 1 ? [...channels][0]! : null,
       channelLabel: channels.size === 1 ? channelLabel(first) : `${channels.size} kanali`,
       base: null,

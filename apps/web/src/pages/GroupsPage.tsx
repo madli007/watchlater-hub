@@ -2,6 +2,7 @@ import { Layers, ListPlus, Search, Split, Tags, Trash2, Ungroup } from 'lucide-r
 import { useDeferredValue, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import {
+  countOf,
   DECISION_LABELS,
   foldText,
   formatDuration,
@@ -97,13 +98,13 @@ export function GroupsPage() {
             ]}
           />
           <p className="text-xs text-muted" aria-live="polite">
-            {rows.length.toLocaleString('sl-SI')} skupin
+            {countOf(rows.length, ['skupina', 'skupini', 'skupine', 'skupin'])}
           </p>
           <ul className="space-y-2">
             {rows.slice(0, limit).map(({ group: g, stats }) => (
               <li key={g.id}>
                 <Card className="flex flex-wrap items-center gap-3 p-3 sm:p-4">
-                  <div className="min-w-0 flex-1">
+                  <div className="min-w-0 flex-1 basis-56">
                     <Link to={`/triage?grp=${encodeURIComponent(g.id)}`} className="font-semibold hover:underline">
                       {g.title}
                     </Link>

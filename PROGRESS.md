@@ -5,9 +5,22 @@
 - [x] **01 osnova** — repo, baza z RLS, prijava (brez 2FA), ogrodje UI, PWA, objava, varnostne kopije
 - [x] **02 uvoz in triage** — domena, uvoz s predogledom, triage (računalnik + telefon), razveljavitev, čiščenje
 - [x] **03 skripta in sinhronizacija** — nova skripta, žetoni, pošiljanje v hub, brisanje in poročilo
-- [~] **04 pravila, serije, statistika, plani** — koda in testi; migracija nameščena; čaka preverjanje v brskalniku
+- [x] **04 pravila, serije, statistika, plani** — pravila, skupine, plani, statistika, kakovost; migracija nameščena
 
 ## Dnevnik
+
+### 2026-12-06 — prompt 04 v brskalniku (mock)
+
+- Preverjeno v `dev:mock` s 3000 + 300 izmišljenimi videi: pravilo s sprotnim predogledom (616 zadetkov) → »Uporabi na obstoječih«
+  → razveljavitev (vse nazaj na neodločeno, brez vira in oznak pravil); uvoz z izidom pravil (72 novih → izbriši v isti transakciji);
+  pravilo spremenjeno po pregledu → potrditev zavrnjena, uvoz ostane v čakanju, naslednja potrditev z osveženim pregledom uspe;
+  skupina → »Obdrži najzgodnejšega« (obdrži + izbriši, oba ročno); statistika → klik v celico odpre Triage z ujemajočim filtrom
+  (7 = 7); plan iz Triage, »Kaj gledam danes« v proračunu, povezave `watch_videos`; Ctrl+K kanal → »Vse od kanala …«; Kakovost;
+  375×812 in namizje, svetla in temna tema. Konzola: samo pričakovani `rules_changed` in 404 sličic izmišljenih ID-jev.
+- Popravljeno: ime serije ohrani šumnike in velike črke iz naslova (»Čaj«, ne »Caj«; »LOST«); »3 skupine« namesto »3 skupin«
+  (`countOf` v domeni); na telefonu se gumbi na karticah pravil in skupin prelomijo pod besedilo, namesto da ga stisnejo.
+- Pregled uvoza 3300 v brskalniku 587 ms (Node 5k: 5 ms za diff; v brskalniku je večina časa branje in razčlenitev datoteke).
+- Opomba za mock: razhroščevalni `__wlhMock.sql()` se je v skritem zavihku enkrat ustavil; po osvežitvi strani je deloval.
 
 ### 2026-12-06 — prompt 04 (koda in testi)
 
@@ -44,7 +57,7 @@
   spremenijo naslovi ali prisotnost; ocene se preračunajo 0,7 s po zadnji odločitvi.
 - **Velikost:** glavni JS 943 kB (280 kB gzip; prej 893/265 — logika pravil in skupin je potrebna v Novo in Ctrl+K); ločeno Pravila
   15,9 kB, Plani 12,0, Statistika 10,4, Skupine 8,0, Kakovost 5,6, »Obdrži enega« 2,5 kB.
-- **Testi:** domena + web 217, PGlite 274 (nov `supabase/tests/rules.test.ts`: zapolnitev, pravila ob uvozu v isti transakciji, ročna
+- **Testi:** domena + web 217 (po preverjanju v brskalniku 219), PGlite 274 (nov `supabase/tests/rules.test.ts`: zapolnitev, pravila ob uvozu v isti transakciji, ročna
   odločitev ostane, spremenjena pravila, ponovitev, razveljavitev, plani, popravki, aktivnost, kopija; dostop v `access.test.ts`).
   Lint, typecheck, build in pregled builda brez napak.
 
@@ -217,9 +230,6 @@ razveljavitev v Novo ni vrnila na video; »1 sporov«/»1 videov« (slovenska dv
 
 ## Ni bilo preverjeno
 
-- **Prompt 04 v brskalniku** (mock): pravilo → pregled → uvoz z izidom pravil → razveljavitev, skupina → obdrži najzgodnejšega,
-  statistika → klik v Triage, plan → YouTube URL, 375×812 in namizje, obe temi, tipkovnica, konzola. Ni bilo mogoče: strežnik druge
-  seje na 5173 je postregel prazno različico `nav.ts` (prebrano med pisanjem), brskalnik jo je shranil, nato je ostal zastarel zaklep Vite.
 - Pregled uvoza 20k v brskalniku (merjeno samo v Node).
 - **Edge Functions s pravim žetonom** (prvi pravi izvoz in poročilo) — preizkušeni samo z neveljavnimi žetoni, baza v transakciji.
 - **Skripta na pravem YouTubu in v pravem Tampermonkeyju** — preverjeno samo na izmišljenih straneh (jsdom in lab z GM_* nadomestki).

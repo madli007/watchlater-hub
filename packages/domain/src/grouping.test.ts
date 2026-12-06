@@ -64,7 +64,7 @@ describe('groups', () => {
     const { groups } = buildGroups(videos);
     expect(groups).toHaveLength(1);
     expect(groups[0]!.kind).toBe('series');
-    expect(groups[0]!.title).toBe('Lost');
+    expect(groups[0]!.title).toBe('LOST');
 
     expect(buildGroups([v('Star Trek Picard Episode 1', 'Trekkies'), v('Star Trek Discovery Episode 2', 'Trekkies')]).groups).toEqual([]);
     expect(buildGroups([v('Shared Show Episode 1', 'Channel A'), v('Shared Show Episode 2', 'Channel B')]).groups).toEqual([]);
@@ -74,9 +74,10 @@ describe('groups', () => {
     const titles = ['Stargate SG-1 9x01 - "Avalon: Part 1" Reaction', 'Stargate SG-1 9x02 - "Avalon: Part 2" Reaction', 'Stargate SG-1 10x06 - "200" Reaction', 'Stargate SG-1 10x16 - "Bad Guys" Reaction'];
     const { groups } = buildGroups(titles.map((t) => v(t, 'After Show Reacts')));
     expect(groups).toHaveLength(1);
-    expect(groups[0]!.title).toBe('Stargate sg 1');
+    expect(groups[0]!.title).toBe('Stargate SG 1');
     expect(groups[0]!.members).toHaveLength(4);
   });
+it('the series name keeps diacritics and case from the titles', () => {    const { groups } = buildGroups([v('Čaj in kava #1', 'Kuhinja'), v('Čaj in kava #2', 'Kuhinja')]);    expect(groups[0]!.title).toBe('Čaj in kava');  });
 
   it('unambiguous initialisms join the full name, ambiguous ones do not (toolbox)', () => {
     const tlou = [v('The Last of Us Season 1 Episode 1 Reaction', 'Reactors'), v('TLOU Episode 2 Reaction', 'Reactors'), v('The Last of Us 1x03', 'Reactors')];

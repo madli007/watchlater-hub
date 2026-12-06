@@ -141,7 +141,8 @@ export function RulesPage() {
                     <label className="flex min-h-9 items-center" title={r.enabled ? 'Vklopljeno' : 'Izklopljeno'}>
                       <input type="checkbox" className="size-5 accent-[var(--accent)]" checked={r.enabled} onChange={() => void toggle(r)} aria-label={`Pravilo ${r.name} vklopljeno`} />
                     </label>
-                    <div className="min-w-0 flex-1">
+                    {/* basis: on narrow screens the buttons wrap below instead of squeezing the text */}
+                    <div className="min-w-0 flex-1 basis-56">
                       <p className="flex flex-wrap items-center gap-2 font-semibold">
                         {r.name}
                         {r.decision ? <DecisionPill decision={r.decision} /> : null}

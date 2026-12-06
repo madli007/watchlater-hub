@@ -38,7 +38,12 @@ export function hash64(parts: Iterable<string>): string {
 
 /** Slovenian count + noun: 1 video, 2 videa, 3 videi, 5 videov (101 video, 102 videa …). */
 export function videoCount(n: number): string {
+  return countOf(n, ['video', 'videa', 'videi', 'videov']);
+}
+
+/** Slovenian count + noun with the forms [1, 2, 3–4, 5+]: countOf(3, ['skupina', 'skupini', 'skupine', 'skupin']). */
+export function countOf(n: number, forms: readonly [string, string, string, string]): string {
   const m = Math.abs(n) % 100;
-  const noun = m === 1 ? 'video' : m === 2 ? 'videa' : m === 3 || m === 4 ? 'videi' : 'videov';
+  const noun = m === 1 ? forms[0] : m === 2 ? forms[1] : m === 3 || m === 4 ? forms[2] : forms[3];
   return `${n.toLocaleString('sl-SI')} ${noun}`;
 }
