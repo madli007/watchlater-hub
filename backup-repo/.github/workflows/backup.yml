@@ -57,7 +57,9 @@ jobs:
             | gzip -9 > "$dir/data.sql.gz"
           # Sanity checks: non-empty and contains the expected header.
           gzip -t "$dir/data.sql.gz"
-          zcat "$dir/data.sql.gz" | head -n 40 | grep -q 'PostgreSQL database dump'
+          # Read only the start: with pipefail, `zcat | head` fails with SIGPIPE once the dump is larger than the pipe buffer.
+          header=$(zcat "$dir/data.sql.gz" 2>/dev/null | head -c 4096 || true)
+          grep -q 'PostgreSQL database dump' <<< "$header"
           $PG/psql "$DATABASE_URL" -Atc "select 'videos=' || count(*) from public.videos" > "$dir/counts.txt"
           $PG/psql "$DATABASE_URL" -Atc "select 'imports=' || count(*) from public.imports" >> "$dir/counts.txt"
           $PG/psql "$DATABASE_URL" -Atc "select 'owner=' || id from auth.users order by created_at" >> "$dir/counts.txt"
