@@ -5,13 +5,13 @@
 - [x] **01 osnova** — repo, baza z RLS, prijava (brez 2FA), ogrodje UI, PWA, objava, varnostne kopije
 - [x] **02 uvoz in triage** — domena, uvoz s predogledom, triage (računalnik + telefon), razveljavitev, čiščenje
 - [x] **03 skripta in sinhronizacija** — nova skripta, žetoni, pošiljanje v hub, brisanje in poročilo
-- [~] **04 pravila, serije, statistika, plani** — koda in testi; čaka preverjanje v brskalniku in namestitev migracije
+- [~] **04 pravila, serije, statistika, plani** — koda in testi; migracija nameščena; čaka preverjanje v brskalniku
 
 ## Dnevnik
 
 ### 2026-12-06 — prompt 04 (koda in testi)
 
-- **Baza:** migracija `20261206090000_rules_groups_plans.sql` (**še ni nameščena** na pravi projekt). `videos.decision_source`
+- **Baza:** migracija `20261206023500_rules_groups_plans.sql` (nameščena na pravi projekt 2026-12-06; preverjeno v razveljavljeni transakciji: pravilo, revizija, ročna odločitev ostane, varnostni svetovalec brez novih opozoril). `videos.decision_source`
   (`null` / `manual` / `rule:<uuid>`); obstoječe odločitve dobijo `manual` brez spremembe `version` in `updated_at`
   (sprožilec je med zapolnitvijo izklopljen), zato jih pravila nikoli ne povozijo. `apply_decisions` nastavi `manual`, `undo_action`
   vrne tudi `decision_source` in `rule_tags`. Nove tabele `rules`, `group_overrides`, `watch_plans`, `watch_plan_items` (owner_id, RLS,
@@ -220,7 +220,6 @@ razveljavitev v Novo ni vrnila na video; »1 sporov«/»1 videov« (slovenska dv
 - **Prompt 04 v brskalniku** (mock): pravilo → pregled → uvoz z izidom pravil → razveljavitev, skupina → obdrži najzgodnejšega,
   statistika → klik v Triage, plan → YouTube URL, 375×812 in namizje, obe temi, tipkovnica, konzola. Ni bilo mogoče: strežnik druge
   seje na 5173 je postregel prazno različico `nav.ts` (prebrano med pisanjem), brskalnik jo je shranil, nato je ostal zastarel zaklep Vite.
-- **Migracija prompta 04 na pravem projektu** — po potrditvi uporabnika; nato datoteko preimenovati v različico iz `list_migrations`.
 - Pregled uvoza 20k v brskalniku (merjeno samo v Node).
 - **Edge Functions s pravim žetonom** (prvi pravi izvoz in poročilo) — preizkušeni samo z neveljavnimi žetoni, baza v transakciji.
 - **Skripta na pravem YouTubu in v pravem Tampermonkeyju** — preverjeno samo na izmišljenih straneh (jsdom in lab z GM_* nadomestki).
