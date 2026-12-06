@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Command } from 'cmdk';
 import { Bookmark, Check, Search, SlidersHorizontal, Star, Trash2, Tv, X } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import {
   activeFilterCount,
@@ -60,7 +60,7 @@ function numberOrNull(v: string): number | null {
   return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
-export function AdvancedFilters({ filters, onChange, videos }: { filters: Filters; onChange(f: Filters): void; videos: readonly VideoRow[] }) {
+export function AdvancedFilters({ filters, onChange, videos, showWatched = false }: { filters: Filters; onChange(f: Filters): void; videos: readonly VideoRow[]; showWatched?: boolean }) {
   const tags = useMemo(() => tagOptions(videos), [videos]);
   const set = <K extends keyof Filters>(key: K, value: Filters[K]) => onChange({ ...filters, [key]: value });
   return (
@@ -136,10 +136,24 @@ export function AdvancedFilters({ filters, onChange, videos }: { filters: Filter
           <option value="all">Vsi</option>
         </Select>
       </div>
+      <div className="space-y-1">
+        <Label htmlFor="f-score">Ocena čiščenja vsaj</Label>
+        <Input id="f-score" inputMode="numeric" placeholder="0–100" value={filters.scoreMin ?? ''} onChange={(e) => set('scoreMin', numberOrNull(e.target.value))} />
+      </div>
+      <div className="space-y-1">
+        <Label htmlFor="f-added">Dodan v mesecu</Label>
+        <Input id="f-added" type="month" value={filters.added ?? ''} onChange={(e) => set('added', e.target.value || null)} />
+      </div>
       <label className="flex min-h-11 items-center gap-3 text-sm sm:col-span-2">
         <input type="checkbox" className="size-5 accent-[var(--accent)]" checked={filters.latest} onChange={(e) => set('latest', e.target.checked)} />
         Samo novi iz zadnjega uvoza
       </label>
+      {showWatched ? (
+        <label className="flex min-h-11 items-center gap-3 text-sm sm:col-span-2">
+          <input type="checkbox" className="size-5 accent-[var(--accent)]" checked={filters.watched} onChange={(e) => set('watched', e.target.checked)} />
+          Samo že ogledani (prag v Nastavitvah)
+        </label>
+      ) : null}
     </div>
   );
 }
@@ -229,6 +243,21 @@ export function ChannelPicker({ value, onChange, videos, compact = false }: { va
   );
 }
 
+/** A toggle or removable chip for quick filters (score, watched, group, month). */
+export function FilterChip({ on, onClick, children, removable = false }: { on: boolean; onClick(): void; children: ReactNode; removable?: boolean }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={removable ? undefined : on}
+      onClick={onClick}
+      className={cn('min-h-9 rounded-full border px-3 text-xs font-medium', on ? 'border-accent/60 bg-accent-soft text-accent' : 'border-border text-muted hover:text-text')}
+    >
+      {children}
+      {removable ? <X className="ml-1 inline size-3" aria-hidden /> : null}
+    </button>
+  );
+}
+
 export function SortSelect({ value, onChange }: { value: Filters['sort']; onChange(v: Filters['sort']): void }) {
   return (
     <Select aria-label="Razvrsti" value={value} onChange={(e) => onChange(e.target.value as Filters['sort'])} className="w-auto">
@@ -248,6 +277,8 @@ export function FilterBar({
   resultCount,
   counts,
   compact = false,
+  showWatched = false,
+  chips,
 }: {
   filters: Filters;
   onChange(f: Filters): void;
@@ -255,6 +286,9 @@ export function FilterBar({
   resultCount: number;
   counts?: Record<Decision, number>;
   compact?: boolean;
+  showWatched?: boolean;
+  /** Extra quick filters next to the decision chips. */
+  chips?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const [viewsOpen, setViewsOpen] = useState(false);
@@ -291,7 +325,10 @@ export function FilterBar({
         {!compact ? <SortSelect value={filters.sort} onChange={(sort) => onChange({ ...filters, sort })} /> : null}
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <DecisionChips value={filters.decisions} onChange={(decisions) => onChange({ ...filters, decisions })} counts={counts} />
+        <div className="flex flex-wrap items-center gap-1.5">
+          <DecisionChips value={filters.decisions} onChange={(decisions) => onChange({ ...filters, decisions })} counts={counts} />
+          {chips}
+        </div>
         <p className="text-xs text-muted" aria-live="polite">
           {resultCount.toLocaleString('sl-SI')} najdenih
           {n || filters.q || filters.decisions.length ? (
@@ -322,7 +359,7 @@ export function FilterBar({
               <SortSelect value={filters.sort} onChange={(sort) => onChange({ ...filters, sort })} />
             </div>
           ) : null}
-          <AdvancedFilters filters={filters} onChange={onChange} videos={videos} />
+          <AdvancedFilters filters={filters} onChange={onChange} videos={videos} showWatched={showWatched} />
         </div>
       </Dialog>
       <SavedViewsDialog open={viewsOpen} onOpenChange={setViewsOpen} filters={filters} onApply={(f) => onChange(f)} />

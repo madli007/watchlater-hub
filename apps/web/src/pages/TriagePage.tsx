@@ -1,5 +1,5 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { CheckSquare, Keyboard, Layers, List, Rows3, Shield, ShieldOff, Square, Tag, Upload, X } from 'lucide-react';
+import { CheckSquare, Combine, Keyboard, Layers, List, ListPlus, Rows3, Shield, ShieldOff, Split, Square, Tag, Ungroup, Upload, X } from 'lucide-react';
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import {
@@ -10,21 +10,29 @@ import {
   filtersFromParams,
   filtersToParams,
   formatDuration,
+  GROUP_KIND_LABELS,
+  groupStats,
+  LIKELY_DELETE_SCORE,
   normalizeFilters,
   normalizeTag,
   paramsHaveFilters,
   type Decision,
   type DecisionPatch,
   type Filters,
+  type ScoreResult,
+  type VideoGroup,
   type VideoRow,
   videoCount,
 } from '@wlh/domain';
 import { CardTriage, emptyStats, loadCardSession, saveCardSession, type CardSession } from '@/components/CardTriage';
-import { FilterBar, useSavedViews } from '@/components/filters';
+import { FilterBar, FilterChip, useSavedViews } from '@/components/filters';
+import { GroupKeepDialog } from '@/components/GroupKeepDialog';
+import { AddToPlanDialog, useGroupOverrideActions } from '@/components/insights-ui';
 import { Button, ConfirmDialog, Dialog, EmptyState, Input, Kbd, Label, Segmented, Spinner } from '@/components/ui';
 import { DecisionIcon, DecisionPill, VideoDetail, VideoThumb, videoMetaLine } from '@/components/video';
 import { useData } from '@/lib/data';
-import { today, useHotkeys, useMediaQuery } from '@/lib/hotkeys';
+import { useHotkeys, useMediaQuery } from '@/lib/hotkeys';
+import { hasWatchProgress, liveMembers, useFilterContext, useGrouping } from '@/lib/insights';
 import { cn } from '@/lib/utils';
 
 type Density = 'comfortable' | 'compact';
@@ -38,7 +46,7 @@ declare global {
 }
 
 export function TriagePage() {
-  const { videos, byId, decide, undo, queue, latestImportId, loading } = useData();
+  const { videos, byId, decide, undo, queue, loading } = useData();
   const [params, setParams] = useSearchParams();
   const views = useSavedViews();
   const desktop = useMediaQuery('(min-width: 768px)');
@@ -57,13 +65,20 @@ export function TriagePage() {
   }, [views.data, params, setParams]);
 
   const deferredFilters = useDeferredValue(filters);
+  const ctx = useFilterContext();
+  const { grouping } = useGrouping();
+  const overrideActions = useGroupOverrideActions();
+  const showWatched = useMemo(() => hasWatchProgress(videos), [videos]);
   const filtered = useMemo(() => {
     const t0 = performance.now();
-    const out = filterVideos(videos, deferredFilters, { today: today(), latestImportId });
+    const out = filterVideos(videos, deferredFilters, ctx);
     window.__wlhPerf = { ...window.__wlhPerf, lastFilterMs: Math.round((performance.now() - t0) * 10) / 10, total: videos.length, found: out.length };
     return out;
-  }, [videos, deferredFilters, latestImportId]);
-  const counts = useMemo(() => countByDecision(filterVideos(videos, { ...deferredFilters, decisions: [] }, { today: today(), latestImportId })), [videos, deferredFilters, latestImportId]);
+  }, [videos, deferredFilters, ctx]);
+  const counts = useMemo(() => countByDecision(filterVideos(videos, { ...deferredFilters, decisions: [] }, ctx)), [videos, deferredFilters, ctx]);
+  const group = filters.group ? (grouping.byId.get(filters.group) ?? null) : null;
+  const [planIds, setPlanIds] = useState<string[] | null>(null);
+  const [keepGroup, setKeepGroup] = useState<VideoGroup | null>(null);
 
   const [density, setDensity] = useState<Density>(() => (localStorage.getItem('wlh-density') as Density) ?? 'comfortable');
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -249,7 +264,38 @@ export function TriagePage() {
         </div>
       </div>
 
-      <FilterBar filters={filters} onChange={setFilters} videos={videos} resultCount={filtered.length} counts={counts} compact={!desktop} />
+      <FilterBar
+        filters={filters}
+        onChange={setFilters}
+        videos={videos}
+        resultCount={filtered.length}
+        counts={counts}
+        compact={!desktop}
+        showWatched={showWatched}
+        chips={
+          <>
+            <FilterChip on={filters.scoreMin !== null} onClick={() => setFilters({ ...filters, scoreMin: filters.scoreMin === null ? LIKELY_DELETE_SCORE : null, sort: filters.scoreMin === null ? 'score' : filters.sort })}>
+              Verjetno za brisanje
+            </FilterChip>
+            {showWatched ? (
+              <FilterChip on={filters.watched} onClick={() => setFilters({ ...filters, watched: !filters.watched })}>
+                Ogledani
+              </FilterChip>
+            ) : null}
+            {filters.added ? (
+              <FilterChip on removable onClick={() => setFilters({ ...filters, added: null })}>
+                Dodani {filters.added}
+              </FilterChip>
+            ) : null}
+            {filters.group ? (
+              <FilterChip on removable onClick={() => setFilters({ ...filters, group: null })}>
+                Skupina: {group?.title ?? 'ni več'}
+              </FilterChip>
+            ) : null}
+          </>
+        }
+      />
+      {group ? <GroupBanner group={group} byId={byId} onKeep={() => setKeepGroup(group)} onPlan={() => setPlanIds(liveMembers(group, byId).map((v) => v.video_id))} /> : null}
 
       <div className={cn('mt-2 flex min-h-11 flex-wrap items-center gap-2 rounded-lg px-2 py-1 text-sm', selecting && 'bg-accent-soft')} aria-live="polite">
         {selecting ? (
@@ -273,6 +319,38 @@ export function TriagePage() {
               <Button size="sm" variant="ghost" onClick={() => setTagDialog('remove')}>
                 − Oznaka
               </Button>
+              <Button size="sm" variant="secondary" onClick={() => setPlanIds(selectedIds)}>
+                <ListPlus className="size-3.5" aria-hidden /> V plan
+              </Button>
+              {selected.size >= 2 ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => void overrideActions.save('merge', { video_ids: selectedIds }, `Združeno v skupino: ${videoCount(selectedIds.length)}.`).then((ok) => ok && setSelected(new Set()))}
+                >
+                  <Combine className="size-3.5" aria-hidden /> Združi v skupino
+                </Button>
+              ) : null}
+              {group ? (
+                <>
+                  {selected.size >= 2 && selected.size < group.members.length ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => void overrideActions.save('split', { video_ids: selectedIds }, `Ločeno v novo skupino: ${videoCount(selectedIds.length)}.`).then((ok) => ok && setSelected(new Set()))}
+                    >
+                      <Split className="size-3.5" aria-hidden /> Loči v novo skupino
+                    </Button>
+                  ) : null}
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => void overrideActions.save('exclude', { video_ids: selectedIds }, `Izločeno iz skupine: ${videoCount(selectedIds.length)}.`).then((ok) => ok && setSelected(new Set()))}
+                  >
+                    <Ungroup className="size-3.5" aria-hidden /> Izloči iz skupine
+                  </Button>
+                </>
+              ) : null}
             </div>
             <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())} aria-label="Počisti izbiro">
               <X className="size-3.5" aria-hidden /> Počisti
@@ -314,6 +392,7 @@ export function TriagePage() {
                   active={active?.video_id === v.video_id}
                   selected={selected.has(v.video_id)}
                   selecting={selecting}
+                  score={ctx.scores?.get(v.video_id) as ScoreResult | undefined}
                   onActivate={() => {
                     setActiveId(v.video_id);
                     if (!sideDetail) setMobileDetail(v.video_id);
@@ -361,6 +440,30 @@ export function TriagePage() {
         }}
       />
       <ShortcutsDialog open={help} onOpenChange={setHelp} />
+      <AddToPlanDialog open={!!planIds} onOpenChange={(o) => !o && setPlanIds(null)} videoIds={planIds ?? []} onDone={() => setSelected(new Set())} />
+      {keepGroup ? <GroupKeepDialog group={keepGroup} onClose={() => setKeepGroup(null)} /> : null}
+    </div>
+  );
+}
+
+function GroupBanner({ group, byId, onKeep, onPlan }: { group: VideoGroup; byId: Map<string, VideoRow>; onKeep(): void; onPlan(): void }) {
+  const stats = groupStats({ members: liveMembers(group, byId) });
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-sm" data-testid="group-banner">
+      <Layers className="size-4 text-accent" aria-hidden />
+      <span className="min-w-0 flex-1">
+        <span className="font-semibold">{group.title}</span>
+        <span className="text-muted">
+          {' '}
+          · {GROUP_KIND_LABELS[group.kind]} · {group.channelLabel} · {videoCount(stats.count)} · {formatDuration(stats.durationS)} · neodločenih {stats.decisions.undecided}
+        </span>
+      </span>
+      <Button size="sm" variant="secondary" onClick={onKeep}>
+        Obdrži enega …
+      </Button>
+      <Button size="sm" variant="ghost" onClick={onPlan}>
+        <ListPlus className="size-3.5" aria-hidden /> V plan
+      </Button>
     </div>
   );
 }
@@ -374,9 +477,11 @@ function Row({
   active,
   selected,
   selecting,
+  score,
   onActivate,
   onToggle,
 }: {
+  score?: ScoreResult;
   video: VideoRow;
   index: number;
   top: number;
@@ -454,10 +559,19 @@ function Row({
         <p className="truncate text-xs text-muted">
           {channelLabel(video)}
           {density === 'compact' ? ` · ${formatDuration(video.duration_s)}` : ''} · {videoMetaLine(video)}
-          {video.tags.length ? <span className="text-accent"> · {video.tags.join(', ')}</span> : null}
+          {video.tags.length || video.rule_tags.length ? <span className="text-accent"> · {[...video.tags, ...video.rule_tags.map((t) => '#' + t)].join(', ')}</span> : null}
         </p>
       </div>
       {video.protected ? <Shield className="size-3.5 shrink-0 text-accent" aria-label="Zaščiten" /> : null}
+      {!mobile && score && score.score > 0 ? (
+        <span
+          className={cn('w-9 shrink-0 rounded text-center text-[11px] font-medium tabular-nums', score.score >= LIKELY_DELETE_SCORE ? 'bg-delete/15 text-delete' : 'text-muted')}
+          title={`Ocena čiščenja ${score.score}: ${score.reasons.map((r) => r.label).join(', ')}`}
+          aria-label={`Ocena čiščenja ${score.score}`}
+        >
+          {score.score}
+        </span>
+      ) : null}
       {mobile ? <DecisionIcon decision={video.decision} className="shrink-0" /> : <DecisionPill decision={video.decision} className="shrink-0" />}
     </div>
   );

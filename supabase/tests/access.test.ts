@@ -6,6 +6,7 @@ type Op = 'select' | 'insert' | 'update' | 'delete';
 
 const OWNER_IMPORT = OWNER.slice(0, 8) + '-0000-4000-8000-00000000000A';
 const OWNER_RUN = OWNER.slice(0, 8) + '-0000-4000-8000-0000000000fA';
+const OWNER_PLAN = OWNER.slice(0, 8) + '-0000-4000-8000-0000000000eA';
 
 const TABLES: Record<string, { insert: string; touch: string }> = {
   videos: {
@@ -34,6 +35,19 @@ const TABLES: Record<string, { insert: string; touch: string }> = {
   ingest_tokens: {
     insert: `insert into public.ingest_tokens (owner_id, name, token_hash, prefix, scopes) values ('${OWNER}', 'x', repeat('c', 64), 'wlh_x', array['ingest'])`,
     touch: 'name',
+  },
+  rules: {
+    insert: `insert into public.rules (owner_id, name, kind, tag) values ('${OWNER}', 'Novo pravilo', 'keyword', 'x')`,
+    touch: 'name',
+  },
+  group_overrides: {
+    insert: `insert into public.group_overrides (owner_id, kind) values ('${OWNER}', 'exclude')`,
+    touch: 'payload',
+  },
+  watch_plans: { insert: `insert into public.watch_plans (owner_id, name) values ('${OWNER}', 'Nov plan')`, touch: 'name' },
+  watch_plan_items: {
+    insert: `insert into public.watch_plan_items (owner_id, plan_id, video_id) values ('${OWNER}', '${OWNER_PLAN}', 'ownerextra1')`,
+    touch: 'outcome',
   },
   ingest_items: {
     insert: `insert into public.ingest_items (owner_id, import_id, chunk, items, item_count) values ('${OWNER}', '${OWNER_IMPORT}', 7, '[]', 1)`,
@@ -173,9 +187,19 @@ describe('RPC access', () => {
     discard_script_report: `select public.discard_script_report('${OWNER_RUN}')`,
     get_ingest_tokens: 'select public.get_ingest_tokens()',
     get_ingest_payload: `select public.get_ingest_payload('${OWNER_IMPORT}')`,
+    get_rules: 'select public.get_rules()',
+    save_rule: `select public.save_rule('{"name":"x","kind":"keyword","tag":"x","config":{}}')`,
+    delete_rule: 'select public.delete_rule(gen_random_uuid())',
+    apply_rule_changes: `select public.apply_rule_changes(gen_random_uuid(), 'x', 'rev', '[]')`,
+    save_group_override: `select public.save_group_override('{"kind":"exclude","payload":{"video_ids":["ownerextra1"]}}')`,
+    delete_group_override: 'select public.delete_group_override(gen_random_uuid())',
+    save_watch_plan: `select public.save_watch_plan('{"name":"x"}')`,
+    delete_watch_plan: `select public.delete_watch_plan('${OWNER_PLAN}')`,
+    get_watch_plans: 'select public.get_watch_plans()',
+    get_activity: 'select public.get_activity()',
   };
   /** Read-only invoker functions: RLS filters them instead of require_user(). */
-  const RLS_READS = new Set(['get_videos', 'get_backup_tables', 'get_ingest_tokens', 'get_ingest_payload']);
+  const RLS_READS = new Set(['get_videos', 'get_backup_tables', 'get_ingest_tokens', 'get_ingest_payload', 'get_watch_plans', 'get_activity']);
   /** Only for the Edge Functions (service_role); the owner comes from the token. */
   const SERVICE_CALLS: Record<string, string> = {
     ingest_begin: `select public.ingest_begin(repeat('a', 64), gen_random_uuid(), '{}')`,
@@ -257,8 +281,14 @@ describe('RPC access', () => {
       RPC_CALLS.cancel_cleanup_run!,
       RPC_CALLS.commit_reconciliation!,
       RPC_CALLS.update_cleanup_draft!,
+      RPC_CALLS.delete_watch_plan!,
+      `select public.save_watch_plan('{"id":"${OWNER_PLAN}","name":"Prevzet","items":[{"video_id":"ownerextra1"}]}')`,
+      `select public.apply_rule_changes(gen_random_uuid(), 'x', md5(''), '[{"video_id":"ownerextra1","rule_id":"${OWNER_PLAN}","decision":"delete"}]')`,
     ];
     const runBefore = await db.query(`select status, video_ids from public.cleanup_runs where id = '${OWNER_RUN}'`);
+    const ownerRows = `select (select count(*) from public.rules where owner_id = '${OWNER}')::int as rules,
+      (select string_agg(name || ':' || (select count(*) from public.watch_plan_items i where i.plan_id = p.id), ',') from public.watch_plans p where owner_id = '${OWNER}') as plans`;
+    const ownerBefore = await db.query(ownerRows);
     // All attempts in one transaction, then look at the owner's rows before it is rolled back.
     const seen = await asActor(db, stranger, async (tx) => {
       for (const sql of tries) await tryQuery(tx, sql);
@@ -266,11 +296,13 @@ describe('RPC access', () => {
       await tx.exec('reset role');
       const videos = await tx.query('select video_id, decision, version from public.videos order by 1');
       const run = await tx.query(`select status, video_ids from public.cleanup_runs where id = '${OWNER_RUN}'`);
-      return { reads, videos: videos.rows, run: run.rows };
+      const owner = await tx.query(ownerRows);
+      return { reads, videos: videos.rows, run: run.rows, owner: owner.rows };
     });
     expect(seen.reads.every((v) => !v.video_id.startsWith('ownerextra'))).toBe(true);
     expect(seen.videos).toEqual(before.rows);
     expect(seen.run).toEqual(runBefore.rows);
+    expect(seen.owner).toEqual(ownerBefore.rows);
   });
 
   it('helper functions in private are not callable by clients', async () => {

@@ -1,20 +1,24 @@
 import { Download, Inbox, Play, Upload } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
-import { channelOptions, compareVideos, DEFAULT_FILTERS, filterVideos, isFromLatestImport, normalizeFilters, type VideoRow } from '@wlh/domain';
+import { channelOptions, compareVideos, DEFAULT_FILTERS, filterVideos, isFromLatestImport, normalizeFilters, pendingItems, ruleMatches, sortRules, tagOptions, type VideoRow } from '@wlh/domain';
 import { CardTriage, emptyStats, loadCardSession, saveCardSession, type CardSession } from '@/components/CardTriage';
 import { useSavedViews } from '@/components/filters';
 import { Button, Card, EmptyState, Label, PageHeader, Select, Spinner, Stat, formatDateTime } from '@/components/ui';
 import { useData, useOverview } from '@/lib/data';
-import { today } from '@/lib/hotkeys';
+import { liveMembers, useFilterContext, useGrouping, usePlans, useRules } from '@/lib/insights';
 
 const STORAGE = 'inbox';
 
-type Source = 'new' | 'oldest' | 'channel' | 'view';
+type Source = 'new' | 'oldest' | 'channel' | 'view' | 'group' | 'rule' | 'tag' | 'plan';
 
 export function InboxPage() {
   const overview = useOverview();
-  const { videos, loading, latestImportId } = useData();
+  const { videos, byId, loading, latestImportId } = useData();
+  const ctx = useFilterContext();
+  const plans = usePlans();
+  const rules = useRules();
+  const [pick, setPick] = useState('');
   const views = useSavedViews();
   const [session, setSessionState] = useState<CardSession | null>(() => loadCardSession(STORAGE));
   const [source, setSource] = useState<Source>('new');
@@ -29,6 +33,18 @@ export function InboxPage() {
   const undecided = useMemo(() => videos.filter((v) => v.present && v.decision === 'undecided'), [videos]);
   const fresh = useMemo(() => undecided.filter((v) => isFromLatestImport(v, latestImportId)).sort(compareVideos('playlist')), [undecided, latestImportId]);
   const channels = useMemo(() => channelOptions(undecided), [undecided]);
+  const tags = useMemo(() => tagOptions(undecided), [undecided]);
+  const sortedRules = useMemo(() => sortRules(rules.data?.rules ?? []), [rules.data]);
+  // Grouping is computed once and cached across pages.
+  const { grouping } = useGrouping();
+  const openGroups = useMemo(
+    () =>
+      grouping.groups
+        .map((g) => ({ g, ids: liveMembers(g, byId).filter((v) => v.present && v.decision === 'undecided').map((v) => v.video_id) }))
+        .filter((x) => x.ids.length > 0)
+        .sort((a, b) => b.ids.length - a.ids.length),
+    [grouping, byId],
+  );
 
   function idsFor(src: Source): { ids: string[]; label: string } {
     const list = (rows: VideoRow[]) => rows.map((v) => v.video_id);
@@ -36,11 +52,24 @@ export function InboxPage() {
     if (src === 'oldest') return { ids: list([...undecided].sort(compareVideos('oldest'))), label: 'Najstarejši neodločeni' };
     if (src === 'channel') {
       const c = channels.find((x) => x.key === channel);
-      return { ids: list(filterVideos(undecided, { ...DEFAULT_FILTERS, channel }, { today: today(), latestImportId })), label: `Kanal: ${c?.label ?? channel}` };
+      return { ids: list(filterVideos(undecided, { ...DEFAULT_FILTERS, channel }, ctx)), label: `Kanal: ${c?.label ?? channel}` };
+    }
+    if (src === 'group') {
+      const x = openGroups.find((o) => o.g.id === pick);
+      return { ids: x?.ids ?? [], label: `Skupina: ${x?.g.title ?? ''}` };
+    }
+    if (src === 'rule') {
+      const r = sortedRules.find((o) => o.id === pick);
+      return { ids: r ? list(undecided.filter((v) => ruleMatches(r, v))) : [], label: `Pravilo: ${r?.name ?? ''}` };
+    }
+    if (src === 'tag') return { ids: pick ? list(filterVideos(undecided, { ...DEFAULT_FILTERS, tag: pick }, ctx)) : [], label: `Oznaka: ${pick}` };
+    if (src === 'plan') {
+      const p = plans.data?.find((o) => o.id === pick);
+      return { ids: p ? pendingItems(p).map((i) => i.video_id).filter((id) => byId.get(id)?.present) : [], label: `Plan: ${p?.name ?? ''}` };
     }
     const view = views.data?.find((v) => v.id === viewId);
     const f = normalizeFilters(view?.filters);
-    return { ids: list(filterVideos(videos, f, { today: today(), latestImportId })), label: `Pogled: ${view?.name ?? ''}` };
+    return { ids: list(filterVideos(videos, f, ctx)), label: `Pogled: ${view?.name ?? ''}` };
   }
 
   const start = (src: Source) => {
@@ -66,7 +95,8 @@ export function InboxPage() {
 
   const ov = overview.data;
   const preview = idsFor(source);
-  const canStart = preview.ids.length > 0 && (source !== 'channel' || channel) && (source !== 'view' || viewId);
+  const needsPick = source === 'group' || source === 'rule' || source === 'tag' || source === 'plan';
+  const canStart = preview.ids.length > 0 && (source !== 'channel' || channel) && (source !== 'view' || viewId) && (!needsPick || pick);
 
   return (
     <>
@@ -151,11 +181,22 @@ export function InboxPage() {
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1">
                   <Label htmlFor="inbox-source">Vir</Label>
-                  <Select id="inbox-source" value={source} onChange={(e) => setSource(e.target.value as Source)}>
+                  <Select
+                    id="inbox-source"
+                    value={source}
+                    onChange={(e) => {
+                      setSource(e.target.value as Source);
+                      setPick('');
+                    }}
+                  >
                     <option value="new">Novo iz zadnjega uvoza ({fresh.length})</option>
                     <option value="oldest">Najstarejši neodločeni ({undecided.length})</option>
                     <option value="channel">Kanal …</option>
                     <option value="view">Shranjen pogled …</option>
+                    <option value="group">Skupina ali serija …</option>
+                    <option value="rule">Pravilo …</option>
+                    <option value="tag">Oznaka …</option>
+                    <option value="plan">Plan …</option>
                   </Select>
                 </div>
                 {source === 'channel' ? (
@@ -168,6 +209,42 @@ export function InboxPage() {
                           {c.label} ({c.count})
                         </option>
                       ))}
+                    </Select>
+                  </div>
+                ) : null}
+                {needsPick ? (
+                  <div className="space-y-1">
+                    <Label htmlFor="inbox-pick">{source === 'group' ? 'Skupina (neodločeni)' : source === 'rule' ? 'Pravilo (neodločeni)' : source === 'tag' ? 'Oznaka (neodločeni)' : 'Plan (čakajoči)'}</Label>
+                    <Select id="inbox-pick" value={pick} onChange={(e) => setPick(e.target.value)}>
+                      <option value="">Izberi …</option>
+                      {source === 'group'
+                        ? openGroups.slice(0, 300).map(({ g, ids }) => (
+                            <option key={g.id} value={g.id}>
+                              {g.title} · {g.channelLabel} ({ids.length})
+                            </option>
+                          ))
+                        : null}
+                      {source === 'rule'
+                        ? sortedRules.map((r) => (
+                            <option key={r.id} value={r.id}>
+                              {r.name}
+                            </option>
+                          ))
+                        : null}
+                      {source === 'tag'
+                        ? tags.map((t) => (
+                            <option key={t.tag} value={t.tag}>
+                              {t.tag} ({t.count})
+                            </option>
+                          ))
+                        : null}
+                      {source === 'plan'
+                        ? (plans.data ?? []).map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name} ({pendingItems(p).length})
+                            </option>
+                          ))
+                        : null}
                     </Select>
                   </div>
                 ) : null}

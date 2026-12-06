@@ -1,4 +1,4 @@
-import { History, LogOut, Monitor, Moon, ShieldOff, Sun } from 'lucide-react';
+import { LogOut, Monitor, Moon, ShieldOff, Sun } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { toast } from 'sonner';
@@ -6,7 +6,9 @@ import { emailToUsername } from '@wlh/domain';
 import { useAuth } from '@/auth/AuthProvider';
 import { BackupCard } from '@/components/BackupCard';
 import { ScriptCard } from '@/components/ScriptCard';
-import { Button, Card, PageHeader } from '@/components/ui';
+import { Button, Card, Input, Label, PageHeader } from '@/components/ui';
+import { useWatchedThreshold } from '@/lib/insights';
+import { NAV_ITEMS } from '@/nav';
 import { cn } from '@/lib/utils';
 import { useTheme, type ThemePreference } from '@/theme';
 
@@ -74,13 +76,20 @@ export function SettingsPage() {
 
         <BackupCard />
 
-        <Card className="p-5">
-          <h2 className="font-semibold">Zgodovina dejanj</h2>
-          <p className="mt-1 text-sm text-muted">Vse odločitve z možnostjo razveljavitve.</p>
-          <Link to="/zgodovina" className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-lg border border-border px-4 text-sm font-medium hover:bg-surface-2">
-            <History className="size-4" aria-hidden /> Odpri zgodovino
-          </Link>
+        <Card className="p-5 md:hidden">
+          <h2 className="font-semibold">Več</h2>
+          <ul className="mt-3 grid grid-cols-2 gap-2">
+            {NAV_ITEMS.filter((i) => i.mobile === false).map((item) => (
+              <li key={item.to}>
+                <Link to={item.to} className="flex min-h-11 items-center gap-2 rounded-lg border border-border px-3 text-sm font-medium hover:bg-surface-2">
+                  <item.icon className="size-4" aria-hidden /> {item.label}
+                </Link>
+              </li>
+            ))}
+          </ul>
         </Card>
+
+        <WatchedCard />
 
         <Card className="p-5 text-sm text-muted">
           <h2 className="font-semibold text-text">O aplikaciji</h2>
@@ -88,5 +97,22 @@ export function SettingsPage() {
         </Card>
       </div>
     </>
+  );
+}
+
+function WatchedCard() {
+  const [threshold, setThreshold] = useWatchedThreshold();
+  return (
+    <Card className="p-5">
+      <h2 className="font-semibold">Ogledani videi</h2>
+      <p className="mt-1 text-sm text-muted">Video šteje za ogledanega, ko je na YouTubu ogledan vsaj toliko odstotkov (filter »Ogledani« in ocena čiščenja). Velja za to napravo.</p>
+      <div className="mt-3 flex max-w-xs items-center gap-2">
+        <Label htmlFor="watched-threshold" className="sr-only">
+          Prag ogledanosti v odstotkih
+        </Label>
+        <Input id="watched-threshold" type="number" min={1} max={100} value={threshold} onChange={(e) => setThreshold(Number(e.target.value) || 90)} className="w-24" />
+        <span className="text-sm text-muted">%</span>
+      </div>
+    </Card>
   );
 }

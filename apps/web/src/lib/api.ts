@@ -1,4 +1,5 @@
-import type { DecisionPatch, ImportPreview, ParsedExport, VideoRow } from '@wlh/domain';
+import type { ActivityDay, DecisionPatch, ImportPreview, ImportRules, ParsedExport, PlanItem, Rule, VideoRow, WatchPlan } from '@wlh/domain';
+import { normalizeOverrides, normalizeRule } from '@wlh/domain';
 import { chunk, IMPORT_CHUNK_SIZE } from '@wlh/domain';
 import { BackendError, isNetworkError, type Backend, type Overview } from './backend';
 
@@ -11,13 +12,13 @@ export type ImportRecord = {
   schema_version: number | null;
   exported_at: string | null;
   item_count: number;
-  counts: Partial<Record<'total' | 'added' | 'removed' | 'returned' | 'changed' | 'unchanged' | 'present_after', number>> & { reason?: string };
+  counts: Partial<Record<'total' | 'added' | 'removed' | 'returned' | 'changed' | 'unchanged' | 'present_after' | 'rules_changed', number>> & { reason?: string; rules_action_id?: string | null };
   warnings: { code: string; message: string }[];
   created_at: string;
   committed_at: string | null;
 };
 
-export type ServerUserState = { decision: VideoRow['decision']; protected: boolean; tags: string[]; note: string; version: number };
+export type ServerUserState = { decision: VideoRow['decision']; protected: boolean; tags: string[]; note: string; decision_source?: string | null; rule_tags?: string[]; version: number };
 
 export type ApplyResult = {
   action_id: string;
@@ -38,7 +39,7 @@ export type ActionRecord = {
   id: string;
   request_id: string | null;
   action: string;
-  payload: { count?: number; undo_of?: string; items?: { video_id: string }[] };
+  payload: { count?: number; undo_of?: string; kind?: string; items?: { video_id: string }[] };
   created_at: string;
   undone_at: string | null;
 };
@@ -82,7 +83,7 @@ export type SavedView = { id: string; name: string; filters: unknown; is_default
 
 export const getOverview = (b: Backend) => b.rpc<Overview>('get_overview');
 export const getVideos = (b: Backend) => b.rpc<VideoRow[]>('get_videos');
-export const listImports = (b: Backend, limit = 30) =>
+export const listImports = (b: Backend, limit = 200) =>
   b.select<ImportRecord>('imports', { order: { column: 'created_at', ascending: false }, limit });
 export const listActions = (b: Backend, limit = 200) =>
   b.select<ActionRecord>('action_log', { columns: 'id, request_id, action, created_at, undone_at, payload', order: { column: 'created_at', ascending: false }, limit });
@@ -116,6 +117,7 @@ export type CommitImportResult = {
   import_id: string;
   reason?: string;
   replayed: boolean;
+  rules?: RulesResult;
 } & Partial<Record<'added' | 'removed' | 'returned' | 'changed' | 'unchanged' | 'present_after' | 'total', number>>;
 
 /**
@@ -127,6 +129,7 @@ export async function runImport(
   requestId: string,
   parsed: ParsedExport,
   preview: ImportPreview,
+  rules: ImportRules['payload'],
   onProgress: (done: number, total: number) => void,
 ): Promise<CommitImportResult> {
   const begin = await withRetry(() =>
@@ -153,7 +156,7 @@ export async function runImport(
       onProgress(done, preview.rows.length);
     }
   }
-  return withRetry(() => b.rpc<CommitImportResult>('commit_import', { p_import_id: begin.import_id, p_baseline_import_id: preview.baselineImportId }));
+  return withRetry(() => b.rpc<CommitImportResult>('commit_import', { p_import_id: begin.import_id, p_baseline_import_id: preview.baselineImportId, p_rules: rules }));
 }
 
 export const getIngestTokens = (b: Backend) => b.rpc<IngestToken[]>('get_ingest_tokens');
@@ -182,6 +185,7 @@ export async function runScriptImport(
   importId: string,
   preview: ImportPreview,
   warnings: { code: string; message: string }[],
+  rules: ImportRules['payload'],
   onProgress: (done: number, total: number) => void,
 ): Promise<CommitImportResult> {
   await withRetry(() =>
@@ -198,8 +202,39 @@ export async function runScriptImport(
     done += chunks[i]!.length;
     onProgress(done, preview.rows.length);
   }
-  return withRetry(() => b.rpc<CommitImportResult>('commit_import', { p_import_id: importId, p_baseline_import_id: preview.baselineImportId }));
+  return withRetry(() => b.rpc<CommitImportResult>('commit_import', { p_import_id: importId, p_baseline_import_id: preview.baselineImportId, p_rules: rules }));
 }
+
+/** The rules changed after the preview was built (another tab or device): rebuild the preview. */
+export function isRulesChanged(e: unknown): boolean {
+  return e instanceof BackendError && /rules_changed/.test(e.message);
+}
+
+// ---------------------------------------------------------------------------
+// Rules, group corrections, watch plans, activity (prompt 04)
+// ---------------------------------------------------------------------------
+export type RulesResult = { applied: number; changed: number; skipped: string[]; action_id: string | null };
+export type RulesState = { revision: string; rules: Rule[] };
+
+export async function getRules(b: Backend): Promise<RulesState> {
+  const res = await b.rpc<{ revision: string; rules: unknown[] }>('get_rules');
+  return { revision: res.revision, rules: res.rules.map(normalizeRule).filter((r): r is Rule => r !== null) };
+}
+export const saveRule = (b: Backend, rule: Partial<Rule>) => b.rpc<{ rule: unknown; revision: string }>('save_rule', { p_rule: rule });
+export const deleteRule = (b: Backend, id: string) => b.rpc<{ revision: string }>('delete_rule', { p_id: id });
+export const applyRuleChangesRpc = (b: Backend, requestId: string, label: string, revision: string, changes: unknown[]) =>
+  b.rpc<RulesResult>('apply_rule_changes', { p_request_id: requestId, p_label: label.slice(0, 200), p_revision: revision, p_changes: changes });
+
+export const listGroupOverrides = async (b: Backend) => normalizeOverrides(await b.select<unknown>('group_overrides', { order: { column: 'created_at', ascending: true } }));
+export const saveGroupOverride = (b: Backend, kind: string, payload: Record<string, unknown>) => b.rpc<{ id: string }>('save_group_override', { p_override: { kind, payload } });
+export const deleteGroupOverride = (b: Backend, id: string) => b.rpc('delete_group_override', { p_id: id });
+
+export const getWatchPlans = (b: Backend) => b.rpc<WatchPlan[]>('get_watch_plans');
+export const saveWatchPlan = (b: Backend, plan: { id?: string; name: string; budget_minutes?: number; items?: Pick<PlanItem, 'video_id' | 'outcome'>[] }) =>
+  b.rpc<{ id: string }>('save_watch_plan', { p_plan: plan });
+export const deleteWatchPlan = (b: Backend, id: string) => b.rpc('delete_watch_plan', { p_id: id });
+
+export const getActivity = (b: Backend) => b.rpc<ActivityDay[]>('get_activity');
 
 export function describeError(e: unknown): string {
   if (e instanceof BackendError) {

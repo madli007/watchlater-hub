@@ -31,6 +31,8 @@ export type VideoUserState = {
 export type VideoRow = VideoMeta &
   VideoUserState & {
     rule_tags: string[];
+    /** null = never decided, 'manual' = the user, 'rule:<id>' = a rule (rules never override manual). */
+    decision_source: string | null;
     present: boolean;
     archived_at: string | null;
     first_seen_import: string | null;

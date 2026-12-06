@@ -15,7 +15,7 @@ type DataContextValue = {
   error: unknown;
   latestImportId: string | null;
   /** Records a decision for the given videos, shows a toast with "Razveljavi". */
-  decide(videoIds: readonly string[], patch: DecisionPatch, options?: { label?: string; silent?: boolean }): string | null;
+  decide(videoIds: readonly string[], patch: DecisionPatch | ((v: VideoRow) => DecisionPatch), options?: { label?: string; silent?: boolean }): string | null;
   undo(actionId: string, label?: string): void;
 };
 
@@ -162,7 +162,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       error: videosQuery.error,
       latestImportId: overview.data?.latest_import_id ?? null,
       decide(videoIds, patch, options) {
-        const label = options?.label ?? describePatch(patch, videoIds.length);
+        const label = options?.label ?? (typeof patch === 'function' ? 'Odločitev' : describePatch(patch, videoIds.length));
         const id = queue.apply(label, videoIds, patch);
         if (id && !options?.silent) {
           toast(label, {

@@ -48,6 +48,7 @@ function row(p: Partial<VideoRow> & { video_id: string }): VideoRow {
     protected: false,
     tags: [],
     rule_tags: [],
+    decision_source: null,
     note: '',
     present: true,
     archived_at: null,
@@ -364,12 +365,17 @@ describe('reconciliation report', () => {
 describe('backup format', () => {
   it('round-trips and validates', () => {
     const backup = makeBackup(
-      { imports: [{ id: 'i', source: 'file', status: 'committed' }], videos: [{ video_id: id(1), decision: 'keep' }], import_changes: [], saved_views: [], action_log: [], cleanup_runs: [], reconciliations: [] },
+      { imports: [{ id: 'i', source: 'file', status: 'committed' }], videos: [{ video_id: id(1), decision: 'keep' }], import_changes: [], saved_views: [], action_log: [], cleanup_runs: [], reconciliations: [], rules: [], group_overrides: [], watch_plans: [], watch_plan_items: [] },
       NOW,
     );
     const res = parseBackup(JSON.parse(JSON.stringify(backup)));
     expect(res.ok).toBe(true);
     if (res.ok) expect(backupCounts(res.data.tables)).toMatchObject({ imports: 1, videos: 1 });
+    // A backup from before prompt 04 (no rules/groups/plans) is still valid.
+    const NEW = ['rules', 'group_overrides', 'watch_plans', 'watch_plan_items'];
+    const oldTables = Object.fromEntries(Object.entries(backup.tables).filter(([k]) => !NEW.includes(k)));
+    const old = parseBackup({ ...backup, tables: oldTables });
+    expect(old.ok && backupCounts(old.data.tables)).toMatchObject({ rules: 0, watch_plans: 0, videos: 1 });
     expect(parseBackup({ format: 'x' }).ok).toBe(false);
     expect(parseBackup({ ...backup, tables: { ...backup.tables, videos: [{ title: 'no id' }] } }).ok).toBe(false);
   });

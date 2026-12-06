@@ -6,6 +6,10 @@ import { toast } from 'sonner';
 import {
   buildImportPreview,
   channelLabel,
+  DECISION_LABELS,
+  describeRulePlan,
+  planImportRules,
+  type ImportRules,
   IMPORT_LIMITS,
   parseExport,
   parseExportText,
@@ -21,14 +25,18 @@ import {
   discardImport,
   getIngestPayload,
   getOverview,
+  getRules,
   getVideos,
+  isRulesChanged,
   listImports,
   runImport,
   runScriptImport,
   SERIOUS_SCRIPT_WARNINGS,
   type CommitImportResult,
 } from '@/lib/api';
+import { MiniVideoList } from '@/components/insights-ui';
 import { overviewKey, useData, useOverview, videosKey } from '@/lib/data';
+import { rulesKey } from '@/lib/insights';
 import { cn } from '@/lib/utils';
 
 type ScriptWarning = { code: string; message: string; serious: boolean };
@@ -43,6 +51,8 @@ type Loaded = {
   scriptImportId?: string;
   /** Warnings the script raised on YouTube (shown with the preview's own). */
   scriptWarnings: ScriptWarning[];
+  /** Rule outcome of this import (exactly what commit_import writes). */
+  ruled: ImportRules;
 };
 
 const LIST_LIMIT = 200;
@@ -56,7 +66,7 @@ function stopwatch() {
 export function ImportPage() {
   const { backend, session } = useAuth();
   const queryClient = useQueryClient();
-  const { loading } = useData();
+  const { loading, undo } = useData();
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<'reading' | 'committing' | null>(null);
@@ -88,17 +98,28 @@ export function ImportPage() {
     await showPreview(fileName, parsed.data, t0, { scriptWarnings: [] });
   }
 
-  async function showPreview(fileName: string, parsed: ParsedExport, t0: number, extra: Pick<Loaded, 'scriptImportId' | 'scriptWarnings'>) {
-    const [current, overview] = await Promise.all([
+  /** Fresh server state, the latest import and the current rules: the baseline of a preview. */
+  async function fetchBaseline() {
+    const [current, overview, rules] = await Promise.all([
       queryClient.fetchQuery({ queryKey: videosKey(session?.userId), queryFn: () => getVideos(backend), staleTime: 0 }),
       queryClient.fetchQuery({ queryKey: overviewKey(session?.userId), queryFn: () => getOverview(backend), staleTime: 0 }),
+      queryClient.fetchQuery({ queryKey: rulesKey(session?.userId), queryFn: () => getRules(backend), staleTime: 0 }),
     ]);
     const last = overview.latest_import_id
       ? { id: overview.latest_import_id, exported_at: overview.latest_import_exported_at, fingerprint: overview.latest_import_fingerprint }
       : null;
-    const preview = buildImportPreview(parsed, current as VideoRow[], last);
+    return { current: current as VideoRow[], last, rules };
+  }
+
+  function previewOf(parsed: ParsedExport, base: Awaited<ReturnType<typeof fetchBaseline>>) {
+    const preview = buildImportPreview(parsed, base.current, base.last);
+    return { preview, ruled: planImportRules(preview, base.current, base.rules.rules, base.rules.revision) };
+  }
+
+  async function showPreview(fileName: string, parsed: ParsedExport, t0: number, extra: Pick<Loaded, 'scriptImportId' | 'scriptWarnings'>) {
+    const { preview, ruled } = previewOf(parsed, await fetchBaseline());
     const parseMs = Math.round(performance.now() - t0);
-    setLoaded({ fileName, parsed, preview, requestId: crypto.randomUUID(), parseMs, ...extra });
+    setLoaded({ fileName, parsed, preview, ruled, requestId: crypto.randomUUID(), parseMs, ...extra });
   }
 
   /** A script export is reviewed exactly like a file: the same parser and the same preview. */
@@ -178,8 +199,8 @@ export function ImportPage() {
       const elapsed = stopwatch();
       const onProgress = (done: number, total: number) => setProgress({ done, total });
       const res = loaded.scriptImportId
-        ? await runScriptImport(backend, loaded.scriptImportId, loaded.preview, [...loaded.scriptWarnings, ...loaded.preview.warnings], onProgress)
-        : await runImport(backend, loaded.requestId, loaded.parsed, loaded.preview, onProgress);
+        ? await runScriptImport(backend, loaded.scriptImportId, loaded.preview, [...loaded.scriptWarnings, ...loaded.preview.warnings], loaded.ruled.payload, onProgress)
+        : await runImport(backend, loaded.requestId, loaded.parsed, loaded.preview, loaded.ruled.payload, onProgress);
       const ms = elapsed();
       if (res.status === 'rejected') {
         // A rejected script import is closed on the server; the reviewed data stays here and is
@@ -191,25 +212,35 @@ export function ImportPage() {
       }
       setResult(res);
       setLoaded(null);
+      void queryClient.invalidateQueries({ queryKey: ['actions', session?.userId] });
       toast.success(`Uvoz potrjen v ${(ms / 1000).toLocaleString('sl-SI', { maximumFractionDigits: 1 })} s.`);
       await refreshLists();
     } catch (e) {
-      setError(describeError(e));
+      if (isRulesChanged(e)) {
+        // Nothing was written; the staged rows stay and are committed again after the new preview.
+        setError('Pravila so se medtem spremenila (drug zavihek ali naprava). Pregled sem osvežil z novimi pravili — preveri ga in potrdi znova.');
+        await refreshPreview(true);
+      } else setError(describeError(e));
     } finally {
       setBusy(null);
       setProgress(null);
     }
   }
 
-  /** After a rejected (stale) commit: same file, new baseline, new request id. */
-  async function refreshPreview() {
+  /**
+   * After a rejected commit: same file, new baseline, new request id. A stale baseline closes a
+   * script import (committed as a file import then); changed rules leave it waiting (`keepImport`).
+   */
+  async function refreshPreview(keepImport = false) {
     if (!loaded) return;
-    const [current, overview] = await Promise.all([
-      queryClient.fetchQuery({ queryKey: videosKey(session?.userId), queryFn: () => getVideos(backend), staleTime: 0 }),
-      queryClient.fetchQuery({ queryKey: overviewKey(session?.userId), queryFn: () => getOverview(backend), staleTime: 0 }),
-    ]);
-    const last = overview.latest_import_id ? { id: overview.latest_import_id, exported_at: overview.latest_import_exported_at, fingerprint: overview.latest_import_fingerprint } : null;
-    setLoaded({ ...loaded, preview: buildImportPreview(loaded.parsed, current, last), requestId: crypto.randomUUID(), scriptImportId: undefined });
+    const { preview, ruled } = previewOf(loaded.parsed, await fetchBaseline());
+    setLoaded({
+      ...loaded,
+      preview,
+      ruled,
+      requestId: keepImport ? loaded.requestId : crypto.randomUUID(),
+      scriptImportId: keepImport ? loaded.scriptImportId : undefined,
+    });
     setAcknowledged(false);
   }
 
@@ -295,6 +326,16 @@ export function ImportPage() {
           <p className="mt-2 text-sm text-muted">
             Novih {result.added ?? 0}, odstranjenih {result.removed ?? 0}, vrnjenih {result.returned ?? 0}, spremenjenih {result.changed ?? 0}. Na seznamu je zdaj {result.present_after ?? 0} videov.
           </p>
+          {result.rules?.changed ? (
+            <p className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+              Pravila so spremenila {videoCount(result.rules.changed)}.
+              {result.rules.action_id ? (
+                <Button size="sm" variant="ghost" onClick={() => undo(result.rules!.action_id!, 'Pravila ob uvozu')}>
+                  Razveljavi pravila
+                </Button>
+              ) : null}
+            </p>
+          ) : null}
           <div className="mt-4 flex flex-wrap gap-2">
             <Button asChild>
               <Link to="/novo">Na nove videe</Link>
@@ -425,6 +466,8 @@ function PreviewView({
         </p>
       </Card>
 
+      <RulesOutcome ruled={loaded.ruled} />
+
       {warnings.length ? (
         <div className="space-y-2">
           {warnings.map((w) => (
@@ -483,6 +526,39 @@ function PreviewView({
         ) : null}
       </div>
     </div>
+  );
+}
+
+function RulesOutcome({ ruled }: { ruled: ImportRules }) {
+  const plan = ruled.plan;
+  if (!plan.changes.length && !plan.conflicts.length && !plan.skippedManual.length && !plan.skippedProtected.length) return null;
+  const to = new Map(plan.decisions.map((d) => [d.video.video_id, d]));
+  return (
+    <Card className="p-4" data-testid="import-rules">
+      <h3 className="font-semibold">Pravila ob uvozu</h3>
+      <p className="mt-1 text-sm text-muted">
+        Ob potrditvi se zapiše: <span className="font-medium text-text">{describeRulePlan(plan)}</span>
+        {plan.skippedManual.length ? ` · ročno odločenih ne spremenim: ${plan.skippedManual.length}` : ''}
+        {plan.skippedProtected.length ? ` · zaščitenih: ${plan.skippedProtected.length}` : ''}. Razveljaviš jih z enim klikom v Zgodovini.
+      </p>
+      {plan.conflicts.length ? (
+        <Alert tone="warning" className="mt-2" title={`Spori med pravili: ${videoCount(plan.conflicts.length)}`}>
+          {plan.conflicts.slice(0, 5).map((c) => (
+            <p key={c.video_id} className="truncate text-xs">
+              {c.title}: {c.rules.map((r) => `${r.name} → ${r.decision ? DECISION_LABELS[r.decision] : '–'}`).join(', ')}
+            </p>
+          ))}
+        </Alert>
+      ) : null}
+      {plan.decisions.length ? (
+        <MiniVideoList
+          videos={plan.decisions.map((d) => d.video)}
+          limit={30}
+          className="mt-2 max-h-64 overflow-y-auto"
+          detail={(v) => <>→ {DECISION_LABELS[to.get(v.video_id)!.to]} ({to.get(v.video_id)!.rule.name})</>}
+        />
+      ) : null}
+    </Card>
   );
 }
 

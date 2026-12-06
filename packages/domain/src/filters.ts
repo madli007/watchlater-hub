@@ -5,7 +5,7 @@ import { DECISIONS, type Decision } from './decision';
 import { foldText } from './text';
 import type { VideoRow } from './video';
 
-export const SORT_KEYS = ['playlist', 'playlist-desc', 'oldest', 'newest', 'shortest', 'longest', 'views', 'title', 'channel'] as const;
+export const SORT_KEYS = ['playlist', 'playlist-desc', 'oldest', 'newest', 'shortest', 'longest', 'views', 'title', 'channel', 'score'] as const;
 export type SortKey = (typeof SORT_KEYS)[number];
 
 export const SORT_LABELS: Record<SortKey, string> = {
@@ -18,6 +18,7 @@ export const SORT_LABELS: Record<SortKey, string> = {
   views: 'Največ ogledov',
   title: 'Naslov',
   channel: 'Kanal',
+  score: 'Ocena čiščenja',
 };
 
 const AGE_KEYS = [...AGE_BUCKETS.map((b) => b.key), 'unknown'] as unknown as [AgeBucketKey, ...AgeBucketKey[]];
@@ -40,6 +41,14 @@ export const filtersSchema = z.object({
   protection: tri.catch('all'),
   latest: z.boolean().catch(false),
   presence: z.enum(['present', 'absent', 'all']).catch('present'),
+  /** watch_progress_pct ≥ threshold (FilterContext.watchedThreshold). */
+  watched: z.boolean().catch(false),
+  /** Cleanup score at least … (needs FilterContext.scores). */
+  scoreMin: num.catch(null),
+  /** Month (YYYY-MM) of the import that first contained the video (needs FilterContext.importDays). */
+  added: z.string().regex(/^\d{4}-\d{2}$/).nullable().catch(null),
+  /** Series/group id (needs FilterContext.groupOf). */
+  group: z.string().max(200).nullable().catch(null),
   sort: z.enum(SORT_KEYS).catch('playlist'),
 });
 
@@ -80,6 +89,10 @@ export function filtersToParams(f: Filters): URLSearchParams {
   if (f.protection !== 'all') p.set('prot', f.protection);
   if (f.latest) p.set('new', '1');
   if (f.presence !== 'present') p.set('pres', f.presence);
+  if (f.watched) p.set('w', '1');
+  if (f.scoreMin !== null) p.set('score', String(f.scoreMin));
+  if (f.added) p.set('added', f.added);
+  if (f.group) p.set('grp', f.group);
   if (f.sort !== 'playlist') p.set('sort', f.sort);
   return p;
 }
@@ -101,6 +114,10 @@ export function filtersFromParams(p: URLSearchParams): Filters {
     protection: p.get('prot') ?? 'all',
     latest: p.get('new') === '1',
     presence: p.get('pres') ?? 'present',
+    watched: p.get('w') === '1',
+    scoreMin: numOrNull(p.get('score')),
+    added: p.get('added'),
+    group: p.get('grp'),
     sort: p.get('sort') ?? 'playlist',
   });
 }
@@ -117,13 +134,20 @@ export type FilterContext = {
   /** Today as YYYY-MM-DD (passed in so tests are deterministic). */
   today: string;
   latestImportId: string | null;
+  /** watch_progress_pct at or above counts as watched (default 90). */
+  watchedThreshold?: number;
+  scores?: ReadonlyMap<string, { score: number }>;
+  /** import id → YYYY-MM-DD of its commit */
+  importDays?: ReadonlyMap<string, string>;
+  /** video id → group id */
+  groupOf?: ReadonlyMap<string, string>;
 };
 
 const searchCache = new WeakMap<VideoRow, string>();
 function searchText(v: VideoRow): string {
   let s = searchCache.get(v);
   if (s === undefined) {
-    s = foldText([v.title, v.channel_name, v.channel_handle, v.note, ...v.tags, v.video_id].filter(Boolean).join(' \u0001 '));
+    s = foldText([v.title, v.channel_name, v.channel_handle, v.note, ...v.tags, ...v.rule_tags, v.video_id].filter(Boolean).join(' \u0001 '));
     searchCache.set(v, s);
   }
   return s;
@@ -139,7 +163,14 @@ export function matchVideo(v: VideoRow, f: Filters, ctx: FilterContext, terms: s
   if (f.decisions.length && !f.decisions.includes(v.decision)) return false;
   if (f.latest && !isFromLatestImport(v, ctx.latestImportId)) return false;
   if (f.channel && channelKey(v) !== f.channel) return false;
-  if (f.tag && !v.tags.some((t) => t.toLowerCase() === f.tag!.toLowerCase())) return false;
+  if (f.tag && !v.tags.some((t) => t.toLowerCase() === f.tag!.toLowerCase()) && !v.rule_tags.some((t) => t.toLowerCase() === f.tag!.toLowerCase())) return false;
+  if (f.watched && (v.watch_progress_pct === null || v.watch_progress_pct < (ctx.watchedThreshold ?? 90))) return false;
+  if (f.scoreMin !== null && (ctx.scores?.get(v.video_id)?.score ?? 0) < f.scoreMin) return false;
+  if (f.added) {
+    const d = v.first_seen_import ? ctx.importDays?.get(v.first_seen_import) : undefined;
+    if (!d || d.slice(0, 7) !== f.added) return false;
+  }
+  if (f.group && ctx.groupOf?.get(v.video_id) !== f.group) return false;
   if (f.availability === 'available' && v.is_unavailable) return false;
   if (f.availability === 'unavailable' && !v.is_unavailable) return false;
   if (f.note === 'yes' && !v.note.trim()) return false;
@@ -173,8 +204,12 @@ function cmpNullable(a: number | string | null, b: number | string | null, dir: 
   return dir * ((a as number) - (b as number));
 }
 
-export function compareVideos(sort: SortKey): (a: VideoRow, b: VideoRow) => number {
+export function compareVideos(sort: SortKey, ctx?: Pick<FilterContext, 'scores'>): (a: VideoRow, b: VideoRow) => number {
   switch (sort) {
+    case 'score': {
+      const s = (v: VideoRow) => ctx?.scores?.get(v.video_id)?.score ?? 0;
+      return (a, b) => s(b) - s(a) || cmpNullable(a.position, b.position, 1);
+    }
     case 'playlist':
       return (a, b) => cmpNullable(a.position, b.position, 1);
     case 'playlist-desc':
@@ -200,7 +235,7 @@ export function compareVideos(sort: SortKey): (a: VideoRow, b: VideoRow) => numb
 export function filterVideos(videos: readonly VideoRow[], f: Filters, ctx: FilterContext): VideoRow[] {
   const terms = foldText(f.q).split(/\s+/).filter(Boolean);
   const out = videos.filter((v) => matchVideo(v, f, ctx, terms));
-  return out.sort(compareVideos(f.sort));
+  return out.sort(compareVideos(f.sort, ctx));
 }
 
 export type ChannelOption = { key: string; label: string; count: number };
@@ -219,7 +254,7 @@ export function channelOptions(videos: readonly VideoRow[]): ChannelOption[] {
 
 export function tagOptions(videos: readonly VideoRow[]): { tag: string; count: number }[] {
   const map = new Map<string, number>();
-  for (const v of videos) for (const t of v.tags) map.set(t, (map.get(t) ?? 0) + 1);
+  for (const v of videos) for (const t of new Set([...v.tags, ...v.rule_tags])) map.set(t, (map.get(t) ?? 0) + 1);
   return [...map.entries()].map(([tag, count]) => ({ tag, count })).sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag, 'sl'));
 }
 

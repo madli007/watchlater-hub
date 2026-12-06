@@ -193,6 +193,14 @@ Opombe:
 - Channel Insights + velocity/cohort analitika.
 - Plans, focus mode, cleanup score z razlogi, data quality.
 
+**Izvedeno v promptu 04 — odstopanja od načrta in starega huba:**
+- Pravila se ovrednotijo v brskalniku; strežnik preveri revizijo pravil in znova preveri, da pravilo ne odloči zaščitenega ali
+  ročno odločenega videa (`videos.decision_source`). Izid ob uvozu se zapiše v isti transakciji kot uvoz.
+- Ključne besede: cele besede in fraze (`beseda*` = začetek besede) namesto podnizov.
+- Ponovno naložen video na drugem kanalu: enak naslov **in** enaka dolžina (±3 s). »Najzgodnejši/najnovejši« brez epizod po datumu objave.
+- »Focus mode« je »Kaj gledam danes« v Planih (proračun časa); ocena čiščenja je le predlog in nikoli ne odloči sama.
+- Statistika je izračunana na odjemalcu (ročni grafi brez knjižnice); dnevna aktivnost pride iz `get_activity`.
+
 ### 5.3 Nove ali izboljšane funkcije (priporočila)
 
 **Najbolj koristne:**

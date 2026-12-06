@@ -70,3 +70,36 @@ export function fakeExportV1({ count, seed = 1, exportedAt = '2026-12-01T10:00:0
   }
   return { schemaVersion: 1 as const, exportedAt, videos };
 }
+
+/** A complete `videos` row for tests (invented data). */
+export function fakeRow(p: Partial<import('./video').VideoRow> & { video_id: string }): import('./video').VideoRow {
+  return {
+    position: 0,
+    title: 'T',
+    channel_id: null,
+    channel_name: 'Kanal A',
+    channel_handle: '@kanala',
+    duration_s: 600,
+    published_at_approx: null,
+    published_text: null,
+    view_count: null,
+    views_text: null,
+    thumbnail_url: null,
+    is_unavailable: false,
+    watch_progress_pct: null,
+    badges: [],
+    decision: 'undecided',
+    decision_source: null,
+    protected: false,
+    tags: [],
+    rule_tags: [],
+    note: '',
+    present: true,
+    archived_at: null,
+    first_seen_import: 'imp-1',
+    last_seen_import: 'imp-1',
+    version: 1,
+    updated_at: '2026-12-01T10:00:00.000Z',
+    ...p,
+  };
+}

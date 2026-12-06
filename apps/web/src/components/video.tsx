@@ -19,6 +19,7 @@ import { useData } from '@/lib/data';
 import { today } from '@/lib/hotkeys';
 import { cn } from '@/lib/utils';
 import { Button, Kbd, Textarea } from './ui';
+import { VideoInsights } from './VideoInsights';
 
 export const DECISION_TONE: Record<Decision, { text: string; bg: string; border: string }> = {
   keep: { text: 'text-keep', bg: 'bg-keep/15', border: 'border-keep/50' },
@@ -274,6 +275,7 @@ export function VideoDetail({ video, onDecide }: { video: VideoRow; onDecide?(d:
         ) : null}
       </div>
       <DecisionButtons decision={video.decision} onDecide={decideOne} showKeys />
+      <VideoInsights video={video} />
       <div className="flex flex-wrap gap-2">
         <Button
           variant={video.protected ? 'primary' : 'secondary'}

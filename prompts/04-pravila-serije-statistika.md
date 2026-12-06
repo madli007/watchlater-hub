@@ -1,6 +1,6 @@
 # Prompt 04: Watch Later Hub — pravila, serije, statistika, plani
 
-> **Stanje:** ⬜ čaka — predpogoj 02 (03 priporočen: brez njega ni `watchProgressPct` in filter »že ogledano« ostane skrit)
+> **Stanje:** 🟡 koda in testi (2026-12-06); čaka preverjanje v brskalniku in namestitev migracije (glej PROGRESS.md)
 
 Delovna mapa: `D:\Git\Brainstorm\watchlater-hub`. Najprej preberi `CLAUDE.md`, `PROGRESS.md` in `docs/nacrt.md`
 (poglavja 1, 5.2, 5.3, 5.4, 5.5), nato **dejansko stanje kode** (`packages/domain`, migracije, `data.tsx`,

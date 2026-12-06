@@ -5,6 +5,8 @@ odločanje (obdrži / mogoče / izbriši) → odobren načrt brisanja → skript
 
 - Spletna aplikacija: Vite + React + TypeScript na **GitHub Pages** (PWA, deluje tudi na telefonu)
 - Baza in prijava: **Supabase** (Postgres + RLS), registracije izklopljene, en sam račun
+- Poleg tega: pravila (samodejne oznake in odločitve, tudi ob uvozu), serije in skupine, plani za gledanje, statistika,
+  kakovost podatkov, ocena čiščenja in Ctrl+K
 - Načrt: [`docs/nacrt.md`](docs/nacrt.md), napredek: [`PROGRESS.md`](PROGRESS.md), prompti: [`prompts/`](prompts/README.md)
 
 ## Varnost na kratko

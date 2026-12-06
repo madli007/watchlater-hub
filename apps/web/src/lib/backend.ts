@@ -30,7 +30,7 @@ export type Overview = {
 };
 
 /** Tables the client may read (RLS limits rows to the owner). */
-export type ReadableTable = 'imports' | 'import_changes' | 'saved_views' | 'action_log' | 'cleanup_runs' | 'reconciliations';
+export type ReadableTable = 'imports' | 'import_changes' | 'saved_views' | 'action_log' | 'cleanup_runs' | 'reconciliations' | 'group_overrides';
 
 export type SelectOptions = {
   columns?: string;

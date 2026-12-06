@@ -5,9 +5,48 @@
 - [x] **01 osnova** — repo, baza z RLS, prijava (brez 2FA), ogrodje UI, PWA, objava, varnostne kopije
 - [x] **02 uvoz in triage** — domena, uvoz s predogledom, triage (računalnik + telefon), razveljavitev, čiščenje
 - [x] **03 skripta in sinhronizacija** — nova skripta, žetoni, pošiljanje v hub, brisanje in poročilo
-- [ ] **04** — pravila, serije, statistika, plani, nove funkcije
+- [~] **04 pravila, serije, statistika, plani** — koda in testi; čaka preverjanje v brskalniku in namestitev migracije
 
 ## Dnevnik
+
+### 2026-12-06 — prompt 04 (koda in testi)
+
+- **Baza:** migracija `20261206090000_rules_groups_plans.sql` (**še ni nameščena** na pravi projekt). `videos.decision_source`
+  (`null` / `manual` / `rule:<uuid>`); obstoječe odločitve dobijo `manual` brez spremembe `version` in `updated_at`
+  (sprožilec je med zapolnitvijo izklopljen), zato jih pravila nikoli ne povozijo. `apply_decisions` nastavi `manual`, `undo_action`
+  vrne tudi `decision_source` in `rule_tags`. Nove tabele `rules`, `group_overrides`, `watch_plans`, `watch_plan_items` (owner_id, RLS,
+  samo SELECT). RPC: `get_rules` (z revizijo = md5 id@updated_at), `save_rule`, `delete_rule`, `apply_rule_changes`,
+  `save/delete_group_override`, `save/delete_watch_plan`, `get_watch_plans`, `get_activity` (ročne odločitve po dnevih, brez
+  razveljavljenih in brez pravil). `commit_import(p_import_id, p_baseline_import_id, p_rules)`: izid pravil iz pregleda se zapiše
+  **v isti transakciji**; če so se pravila po pregledu spremenila (`rules_changed`) ali izida ni, ko so aktivna pravila, se nič ne
+  zapiše in uvoz ostane v čakanju. Strežnik še enkrat preveri, da pravilo ne odloči zaščitenega ali ročno odločenega videa.
+  Pravila ob uvozu so eno dejanje v Zgodovini (razveljavitev odstrani tudi `rule_tags`). Varnostna kopija vsebuje nove tabele;
+  starejše kopije se obnovijo (odločeni videi dobijo `manual`).
+- **Domena:** `rules`, `import-rules`, `grouping` (S01E02, 2x12, sezona/epizoda, »3. del«, del/poglavje, #N; podvojeni na kanalu,
+  ponovno naloženi na več kanalih; popravki združi/loči/izloči/vzdevek), `score` (ocena čiščenja z razlogi), `stats`, `plans`,
+  `quality`. Filtri: ogledani (prag 90 %, nastavljiv v Nastavitvah, velja za napravo), ocena, mesec dodajanja, skupina; iskanje tudi
+  po oznakah pravil.
+- **Spletna aplikacija:** nove strani se naložijo ob obisku. *Pravila* (urejevalnik s sprotnim predogledom, spori, »Uporabi na
+  obstoječih« s predogledom in razveljavitvijo). *Skupine* (velikost, trajanje, odločitve; podrobnosti = Triage s filtrom skupine;
+  »Obdrži enega« po najzgodnejšem/najnovejšem/najbolj gledanem s predogledom, zaščiteni in ročno odločeni izvzeti; vzdevek, razpusti,
+  seznam popravkov). *Plani* (proračun, vrstni red, ogledano/preskočeno, povezave `watch_videos` po 50, »Odpri naslednji«, Markdown,
+  »Kaj gledam danes«). *Statistika* (KPI, največji kanali, delež odločenih; na računalniku še matrika kanal × starost, tok po tednih,
+  hitrost dodajanja, kohorte; klik odpre Triage s filtrom; grafi imajo skrito tabelo za bralnike zaslona). *Kakovost* (kategorije,
+  osiroteli popravki). Triage: stolpec in razvrstitev po oceni, čipa »Verjetno za brisanje« in »Ogledani« (skrit brez podatkov o
+  ogledu), »V plan«, »Združi / Loči / Izloči iz skupine«; podrobnosti videa pokažejo pravila (predlogi), kdo je odločil in razloge
+  ocene (ocena nikoli sama ne odloči). Novo: viri skupina, pravilo, oznaka, plan. Uvoz: izid pravil v pregledu, ob spremenjenih
+  pravilih osvežen pregled. Ctrl+K: videi, kanali, shranjeni pogledi, »Vse od kanala X → mogoče/izbriši« s predogledom in razveljavitvijo.
+- **Spremembe glede na stari hub:** ključne besede se ujemajo kot cele besede ali fraze (`react*` = začetek besede), ne kot podniz
+  (»art« je ujel »party«); »najzgodnejši/najnovejši« brez številk epizod uporabi datum objave (stari hub ni vrnil ničesar); ponovno
+  naloženi videi na več kanalih morajo imeti tudi enako dolžino (±3 s), da reakcije na isti napovednik niso ena skupina.
+- **Meritve (Vitest, Node):** 5k: pregled uvoza 5 ms, pravila 26 ms, skupine 68 ms, statistika 13 ms, ocene 51 ms; 20k: 12 / 98 /
+  160 / 25 / 132 ms (cilj za pregled 20k v brskalniku < 2 s). Skupine se izračunajo enkrat in ostanejo v predpomnilniku, dokler se ne
+  spremenijo naslovi ali prisotnost; ocene se preračunajo 0,7 s po zadnji odločitvi.
+- **Velikost:** glavni JS 943 kB (280 kB gzip; prej 893/265 — logika pravil in skupin je potrebna v Novo in Ctrl+K); ločeno Pravila
+  15,9 kB, Plani 12,0, Statistika 10,4, Skupine 8,0, Kakovost 5,6, »Obdrži enega« 2,5 kB.
+- **Testi:** domena + web 217, PGlite 274 (nov `supabase/tests/rules.test.ts`: zapolnitev, pravila ob uvozu v isti transakciji, ročna
+  odločitev ostane, spremenjena pravila, ponovitev, razveljavitev, plani, popravki, aktivnost, kopija; dostop v `access.test.ts`).
+  Lint, typecheck, build in pregled builda brez napak.
 
 ### 2026-12-05 — popravek filtra kanala
 
@@ -178,6 +217,11 @@ razveljavitev v Novo ni vrnila na video; »1 sporov«/»1 videov« (slovenska dv
 
 ## Ni bilo preverjeno
 
+- **Prompt 04 v brskalniku** (mock): pravilo → pregled → uvoz z izidom pravil → razveljavitev, skupina → obdrži najzgodnejšega,
+  statistika → klik v Triage, plan → YouTube URL, 375×812 in namizje, obe temi, tipkovnica, konzola. Ni bilo mogoče: strežnik druge
+  seje na 5173 je postregel prazno različico `nav.ts` (prebrano med pisanjem), brskalnik jo je shranil, nato je ostal zastarel zaklep Vite.
+- **Migracija prompta 04 na pravem projektu** — po potrditvi uporabnika; nato datoteko preimenovati v različico iz `list_migrations`.
+- Pregled uvoza 20k v brskalniku (merjeno samo v Node).
 - **Edge Functions s pravim žetonom** (prvi pravi izvoz in poročilo) — preizkušeni samo z neveljavnimi žetoni, baza v transakciji.
 - **Skripta na pravem YouTubu in v pravem Tampermonkeyju** — preverjeno samo na izmišljenih straneh (jsdom in lab z GM_* nadomestki).
   Selektorji za meni ⋮, oznake »Odstrani iz …«, glavo in opozorilo o skritih videih so iz 0.9.0 in fixtur, ne iz trenutnega YouTuba.
@@ -188,7 +232,7 @@ razveljavitev v Novo ni vrnila na video; »1 sporov«/»1 videov« (slovenska dv
 - Minimalna dolžina gesla (16) — ni vidna v javnih nastavitvah, preveri v dashboardu.
 - Obnovitev iz prave kopije v novo bazo (postopek je preizkušen le na PGlite; prava kopija je zaenkrat prazna).
 - Namestitev PWA na pravem telefonu in obvestilo »Na voljo je nova različica« (potrebuje dve objavi).
-- Velikost JS: glavni del 893 kB (265 kB gzip), strani Triage/Uvoz/Čiščenje/Zgodovina ločeno. Sprejemljivo za zasebno aplikacijo.
+- Velikost JS: glavni del 943 kB (280 kB gzip), ostale strani ločeno. Sprejemljivo za zasebno aplikacijo.
 - Uvoz 20k proti pravemu Supabaseu (velikost zahteve: kos 2.000 ≈ 1 MB; `statement_timeout` 8 s za `commit_import` in
   `restore_backup`) ni izmerjen — preizkusi s prvim pravim uvozom.
 - Dotik na pravem telefonu (poteg, dolg pritisk, sistemska kretnja »nazaj«, vrnitev iz aplikacije YouTube) — preverjeno samo s

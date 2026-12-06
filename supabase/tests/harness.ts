@@ -39,6 +39,7 @@ export async function createDb(): Promise<PGlite> {
 export async function seedOwner(db: PGlite | Transaction, owner: string, suffix = 'A'): Promise<void> {
   const importId = owner.slice(0, 8) + '-0000-4000-8000-00000000000' + suffix;
   const runId = owner.slice(0, 8) + '-0000-4000-8000-0000000000f' + suffix;
+  const planId = owner.slice(0, 8) + '-0000-4000-8000-0000000000e' + suffix;
   const vid = (n: number) => `vid${suffix}${owner.slice(0, 1)}${String(n).padStart(6, '0')}`;
   await db.exec(`
     insert into public.imports (owner_id, id, source, status, committed_at, item_count)
@@ -58,6 +59,10 @@ export async function seedOwner(db: PGlite | Transaction, owner: string, suffix 
       values ('${owner}', 'Žeton ${suffix}', md5('${owner}') || md5('${suffix}'), 'wlh_test', array['ingest']);
     insert into public.ingest_items (owner_id, import_id, chunk, items, item_count)
       values ('${owner}', '${importId}', 0, '[{"videoId":"${vid(3)}"}]', 1);
+    insert into public.rules (owner_id, name, kind, tag) values ('${owner}', 'Pravilo ${suffix}', 'keyword', 'oznaka');
+    insert into public.group_overrides (owner_id, kind, payload) values ('${owner}', 'exclude', '{"video_ids":["${vid(1)}"]}');
+    insert into public.watch_plans (owner_id, id, name) values ('${owner}', '${planId}', 'Plan ${suffix}');
+    insert into public.watch_plan_items (owner_id, plan_id, video_id) values ('${owner}', '${planId}', '${vid(1)}');
   `);
 }
 

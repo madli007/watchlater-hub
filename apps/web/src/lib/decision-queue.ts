@@ -61,7 +61,7 @@ type RowsAccess = {
   invalidate(): void;
 };
 
-const userState = (v: UserState): UserState => ({ decision: v.decision, protected: v.protected, tags: v.tags, note: v.note });
+const userState = (v: UserState): UserState => ({ decision: v.decision, protected: v.protected, tags: v.tags, note: v.note, decision_source: v.decision_source ?? null });
 
 export class DecisionQueue {
   private pending: Command[] = [];

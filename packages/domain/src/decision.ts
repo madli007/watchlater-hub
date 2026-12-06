@@ -58,7 +58,7 @@ export type DecisionPatch = {
   remove_tags?: string[];
 };
 
-export type UserState = { decision: Decision; protected: boolean; tags: string[]; note: string };
+export type UserState = { decision: Decision; protected: boolean; tags: string[]; note: string; decision_source?: string | null };
 
 /** Applies a patch the same way the server does (`private.apply_patch`). */
 export function applyPatch<T extends UserState>(video: T, patch: DecisionPatch): T {
@@ -71,6 +71,8 @@ export function applyPatch<T extends UserState>(video: T, patch: DecisionPatch):
   return {
     ...video,
     decision: patch.decision ?? video.decision,
+    // A decision the user sets is manual from now on (same as apply_decisions on the server).
+    ...(patch.decision !== undefined ? { decision_source: 'manual' } : {}),
     protected: patch.protected ?? video.protected,
     note: patch.note !== undefined ? truncate(patch.note, MAX_NOTE_LENGTH) : video.note,
     tags,
@@ -78,7 +80,7 @@ export function applyPatch<T extends UserState>(video: T, patch: DecisionPatch):
 }
 
 export function sameUserState(a: UserState, b: UserState): boolean {
-  return a.decision === b.decision && a.protected === b.protected && a.note === b.note && a.tags.join('\u0001') === b.tags.join('\u0001');
+  return a.decision === b.decision && (a.decision_source ?? null) === (b.decision_source ?? null) && a.protected === b.protected && a.note === b.note && a.tags.join('\u0001') === b.tags.join('\u0001');
 }
 
 export function describePatch(patch: DecisionPatch, count: number): string {
