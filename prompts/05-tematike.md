@@ -1,6 +1,6 @@
 # Prompt 05: Watch Later Hub — tematike (Marvel, Gospodar prstanov …)
 
-> **Stanje:** ✅ izveden 2026-12-24 (migracija še ni nameščena na pravi projekt)
+> **Stanje:** ✅ izveden 2026-12-24 (migracija nameščena)
 
 Delovna mapa: koren repozitorija. Najprej preberi `CLAUDE.md`, `PROGRESS.md`, ta prompt in dejansko kodo:
 `packages/domain/src/{rules,import-rules,grouping,filters,stats,quality,backup}.ts`, `apps/web/src/lib/{insights.ts,api.ts,backend.ts}`,

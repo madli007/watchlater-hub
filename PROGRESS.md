@@ -6,17 +6,18 @@
 - [x] **02 uvoz in triage** — domena, uvoz s predogledom, triage (računalnik + telefon), razveljavitev, čiščenje
 - [x] **03 skripta in sinhronizacija** — nova skripta, žetoni, pošiljanje v hub, brisanje in poročilo
 - [x] **04 pravila, serije, statistika, plani** — pravila, skupine, plani, statistika, kakovost; migracija nameščena
-- [x] **05 tematike** — tematike po izrazih, kanalih, serijah in ročno; filter, pravila, statistika; **migracija še ni nameščena**
+- [x] **05 tematike** — tematike po izrazih, kanalih, serijah in ročno; filter, pravila, statistika; migracija nameščena
 
 ## Dnevnik
 
 ### 2026-12-24 — prompt 05: tematike
 
-- **Baza:** `20261224213000_topics.sql` (`topics`, `topic_overrides`; RPC `get_topics`, `save_topic`, `delete_topic`,
+- **Baza:** `20261224210738_topics.sql` (`topics`, `topic_overrides`; RPC `get_topics`, `save_topic`, `delete_topic`,
   `set_topic_overrides`). V bazi so samo definicije in ročni popravki, pripadnost računa odjemalec. Tematike, ki jo uporablja pravilo,
   ni mogoče izbrisati. Revizija pravil vključuje tematike samo, če jih katero pravilo uporablja: sprememba med pregledom in potrditvijo
-  uvoza potrditev zavrne. Kopija vsebuje tematike, starejše kopije se še obnovijo. **Na pravi projekt še ni nameščena; namesti jo
-  pred objavo kode.**
+  uvoza potrditev zavrne. Kopija vsebuje tematike, starejše kopije se še obnovijo. Nameščena na pravi projekt 2026-12-24; v razveljavljeni
+  transakciji preverjeni RPC, revizija, zavrnjeno brisanje uporabljene tematike in zavrnjen neposreden zapis. Funkcije se ujemajo z
+  repom, videi so nespremenjeni, varnostni svetovalec brez opozoril o novih objektih.
 - **Domena:** `topics` (cele besede in fraze, `*`, izločitve; razlogi; ročno ima prednost; vgrajeni predlogi in predlogi iz podatkov),
   `config.topics` v pravilih, tematike ob uvozu na stanju po uvozu, filter `topic`, kategorija kakovosti `orphan_topics`.
 - **Spletna aplikacija:** stran Tematike, gumb »Tematika« v Triage (filter in množični popravek), Ctrl+K, podrobnosti videa, Skupine
