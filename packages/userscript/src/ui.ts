@@ -98,7 +98,7 @@ export function mountPanel(env: Env): { destroy(): void } {
 
   const stored = env.store.run();
   const state: State = {
-    collapsed: false,
+    collapsed: true,
     busy: null,
     status: stored ? describeRun(stored) : 'Pripravljeno.',
     tone: 'info',
