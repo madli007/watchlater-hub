@@ -1,4 +1,4 @@
-import { cleanText, isVideoId, parseChannelUrl, parseDurationText, parseRelativeAge, parseViewCount, type ExportV2Video } from '@wlh/domain';
+import { cleanText, isBareCount, isVideoId, parseChannelUrl, parseDurationText, parseRelativeAge, parseViewCount, type ExportV2Video } from '@wlh/domain';
 import { SPECIAL_DURATION, UNAVAILABLE_TITLE, VIEWS_WORD, type Locale } from './locale';
 import { SELECTORS } from './selectors';
 
@@ -40,7 +40,7 @@ function readMetadata(row: Element, channelName: string, locale: Locale): { view
     .map((s) => cleanText(s.textContent))
     .filter((t) => t && !/^[•·]$/u.test(t) && t !== channelName);
   if (locale === 'unknown') return { viewsText: parts[0] ?? '', publishedText: parts[1] ?? '' };
-  const viewsText = parts.find((p) => VIEWS_WORD.test(p)) ?? '';
+  const viewsText = parts.find((p) => VIEWS_WORD.test(p)) ?? parts.find(isBareCount) ?? '';
   const publishedText = parts.find((p) => p !== viewsText && parseRelativeAge(p)) ?? parts.find((p) => p !== viewsText) ?? '';
   return { viewsText, publishedText };
 }

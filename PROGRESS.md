@@ -9,6 +9,14 @@
 
 ## Dnevnik
 
+### 2026-12-24 — starost videov (skripta 1.0.2)
+
+- Vzrok za 2.914 videov brez datuma: slovenski YouTube v seznamu krajša starost (»pred 3 ted.«, »pred 5 mes.«, »pred 2 l.«) in
+  izpiše oglede brez besede (»19 tis.«). Skripta 1.0.0 starosti ni prepoznala in je namesto nje poslala oglede.
+- Popravljeno v domeni (`parseRelativeAge`, `isBareCount`) in skripti; opozorilo `script_age`, če starost manjka pri več kot 5 % videov.
+- Prave starosti v bazi ni (poslani so bili samo ogledi), zato je po objavi potreben **nov izvoz s skripto 1.0.2**.
+  Edge Function `ingest` ne potrebuje nove namestitve: shrani surovo besedilo, starost izračuna hub ob pregledu uvoza.
+
 ### 2026-12-06 — prompt 04 v brskalniku (mock)
 
 - Preverjeno v `dev:mock` s 3000 + 300 izmišljenimi videi: pravilo s sprotnim predogledom (616 zadetkov) → »Uporabi na obstoječih«

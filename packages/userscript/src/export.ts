@@ -1,4 +1,4 @@
-import { parseExport, type ExportV2 } from '@wlh/domain';
+import { parseExport, parseRelativeAge, type ExportV2 } from '@wlh/domain';
 import type { LoadResult } from './load';
 import type { Locale } from './locale';
 
@@ -38,6 +38,18 @@ export function exportWarnings(load: LoadResult, locale: Locale): ScriptWarning[
       code: 'script_hidden_unavailable',
       message: `YouTube skriva ${fmt(load.hiddenUnavailable)} nedostopnih videov. Če jih želiš v izvozu, jih v meniju seznama prikaži in ponovi izvoz.`,
     });
+  }
+  if (locale !== 'unknown') {
+    // Streams and premieres have no upload age; for the rest a missing one means YouTube changed the text.
+    const dated = load.videos.filter((v) => !v.isUnavailable && !v.durationKind);
+    const unread = dated.filter((v) => !parseRelativeAge(v.publishedText));
+    if (unread.length / dated.length > 0.05) {
+      const sample = unread.find((v) => v.publishedText)?.publishedText;
+      out.push({
+        code: 'script_age',
+        message: `Starost ni prepoznana pri ${fmt(unread.length)} od ${fmt(dated.length)} videov${sample ? ` (npr. »${sample.slice(0, 60)}«)` : ''}. YouTube je verjetno spremenil zapis; posodobi skripto.`,
+      });
+    }
   }
   if (locale === 'unknown') {
     out.push({ code: 'script_locale', message: 'Jezik YouTuba ni slovenščina ali angleščina: ogledi in starost so shranjeni kot surovo besedilo, številke se ne preberejo.' });

@@ -27,6 +27,11 @@ export function parseViewCount(value: unknown): number | null {
   return digits ? Number(digits) : null;
 }
 
+/** A count with no noun: "19 tis.", "1,1 mio.", "113", "1.2M" (Slovenian playlist rows omit "ogledov"). */
+export function isBareCount(value: unknown): boolean {
+  return /^\d[\d., ]*(?:k|tis\.?|m|mio\.?|mil\.?|b|mrd\.?)?$/iu.test(cleanText(value));
+}
+
 export function formatViews(count: number | null | undefined): string {
   if (count === null || count === undefined) return '–';
   if (count >= 1e9) return `${(count / 1e9).toLocaleString('sl-SI', { maximumFractionDigits: 1 })} mrd.`;

@@ -73,6 +73,34 @@ describe('branje strani (slovenski fixture)', () => {
   });
 });
 
+describe('skrajšan slovenski zapis (YouTube, december 2026)', () => {
+  function shortDoc(views: string, age: string): Document {
+    const doc = fixture('watch-later-sl.html');
+    doc.querySelectorAll('#metadata-line').forEach((el) => {
+      el.innerHTML = `<span>${views}</span><span>${age}</span>`;
+    });
+    return doc;
+  }
+
+  it.each([
+    ['19 tis.', 'pred 3 ted.', 19_000],
+    ['1,1 mio.', 'pred 5 mes.', 1_100_000],
+    ['113', 'pred 1 l.', 113],
+    ['1 tis.', 'pred 3 leti', 1000],
+  ])('%s | %s', (views, age, count) => {
+    expect(rows(shortDoc(views, age))[0]).toMatchObject({ viewsText: views, viewCount: count, publishedText: age });
+  });
+
+  it('neznan zapis starosti ohrani besedilo in sproži opozorilo', () => {
+    const videos = rows(shortDoc('19 tis.', 'pred 3 xyz.'));
+    expect(videos[0]).toMatchObject({ viewsText: '19 tis.', publishedText: 'pred 3 xyz.' });
+    const load = { videos, complete: true, reportedTotal: null, hiddenUnavailable: null } as unknown as Parameters<typeof exportWarnings>[0];
+    const warnings = exportWarnings(load, 'sl');
+    expect(warnings.map((w) => w.code)).toEqual(['script_age']);
+    expect(warnings[0]!.message).toContain('pred 3 xyz.');
+  });
+});
+
 describe('branje strani (angleški fixture, novejša oznaka)', () => {
   const doc = fixture('watch-later-en.html');
   const videos = rows(doc);

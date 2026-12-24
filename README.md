@@ -8,6 +8,7 @@ odločanje (obdrži / mogoče / izbriši) → odobren načrt brisanja → skript
 - Poleg tega: pravila (samodejne oznake in odločitve, tudi ob uvozu), serije in skupine, plani za gledanje, statistika,
   kakovost podatkov, ocena čiščenja in Ctrl+K
 - Načrt: [`docs/nacrt.md`](docs/nacrt.md), napredek: [`PROGRESS.md`](PROGRESS.md), prompti: [`prompts/`](prompts/README.md)
+- **Skripta za Tampermonkey:** [namesti `watchlater-hub.user.js`](https://madli007.github.io/watchlater-hub/watchlater-hub.user.js) (navodila: [Skripta na YouTubu](#skripta-na-youtubu))
 
 ## Varnost na kratko
 
@@ -46,8 +47,9 @@ Parametri: `?n=60&lang=en&captchaAfter=3&trafficAfter=3&menuDead=<id>&reset=1`. 
 Skripta (`packages/userscript`, Tampermonkey/Violentmonkey) dela samo na `youtube.com/playlist?list=WL` in uporablja le
 stran (DOM in meni ⋮), nobenega neuradnega API-ja YouTuba.
 
-1. **Namestitev:** v hubu *Nastavitve → Skripta → Namesti skripto* (odpre `watchlater-hub.user.js` z GitHub Pages;
-   posodobitve pridejo same). Stara skripta 0.9.0 lahko ostane nameščena — ima drugo ime.
+1. **Namestitev:** z nameščenim [Tampermonkeyjem](https://www.tampermonkey.net/) odpri
+   **[https://madli007.github.io/watchlater-hub/watchlater-hub.user.js](https://madli007.github.io/watchlater-hub/watchlater-hub.user.js)**
+   ali v hubu *Nastavitve → Skripta → Namesti skripto* (posodobitve pridejo same). Stara skripta 0.9.0 lahko ostane nameščena — ima drugo ime.
 2. **Žeton:** *Nastavitve → Skripta → Ustvari žeton* (dovoljenji »pošiljanje izvoza« in/ali »načrt čiščenja in poročilo«).
    Žeton se pokaže **samo enkrat**; kopiraj ga v skripto (⚙ *Nastavitve skripte*). Shrani se v Tampermonkey, ne na stran.
    V bazi je samo njegov SHA-256. Žeton ne omogoča prijave ne branja podatkov; zgolj pošlje izvoz (ki čaka na tvoj

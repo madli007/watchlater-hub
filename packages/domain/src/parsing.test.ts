@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ageBucket, ageInDays, approxPublishedDate, formatDuration, mergePublishedDate, parseDurationText, parseRelativeAge } from './age';
 import { channelKey, parseChannelUrl, sameChannel } from './channel';
-import { parseViewCount } from './views';
+import { isBareCount, parseViewCount } from './views';
 
 const days = (text: string) => parseRelativeAge(text)?.minDays;
 
@@ -27,13 +27,21 @@ describe('parseRelativeAge (Slovenian and English, from the old ui-domain tests)
     ['pred eno uro', 1 / 24],
     ['42 tis. ogledov · Pretočno predvajano pred 5 meseci', (5 * 365.25) / 12],
     ['1.2M views · 3 years ago', 3 * 365.25],
+    ['pred 3 ted.', 21],
+    ['pred 1 mes.', 365.25 / 12],
+    ['Pretočno predvajano pred 2 mes.', (2 * 365.25) / 12],
+    ['pred 1 l.', 365.25],
+    ['pred 2 l.', 2 * 365.25],
+    ['pred 1 uro', 1 / 24],
+    ['3mo ago', (3 * 365.25) / 12],
+    ['2y ago', 2 * 365.25],
     ['danes', 0],
     ['včeraj', 1],
   ])('%s', (text, expected) => {
     expect(days(text)).toBeCloseTo(expected, 6);
   });
 
-  it.each(['', 'neznano', '1.2M views', '12:34', 'Novo'])('returns null for %j', (text) => {
+  it.each(['', 'neznano', '1.2M views', '19 tis.', '1,1 mio.', '113', '1.2M', '12:34', 'Novo'])('returns null for %j', (text) => {
     expect(parseRelativeAge(text)).toBeNull();
   });
 
@@ -41,6 +49,11 @@ describe('parseRelativeAge (Slovenian and English, from the old ui-domain tests)
     expect(parseRelativeAge('5 years ago')).toEqual({ days: 5.5 * 365.25, minDays: 5 * 365.25, maxDays: 6 * 365.25 });
     expect(parseRelativeAge('pred 3 urami')!.days).toBeCloseTo(3 / 24);
   });
+});
+
+describe('isBareCount', () => {
+  it.each(['19 tis.', '1,1 mio.', '113', '12.345', '1.2M'])('%s is a count', (t) => expect(isBareCount(t)).toBe(true));
+  it.each(['', 'pred 3 ted.', '815 gledalcev', '3 years ago', '12:34'])('%j is not', (t) => expect(isBareCount(t)).toBe(false));
 });
 
 describe('approxPublishedDate: always relative to exportedAt, never to now', () => {

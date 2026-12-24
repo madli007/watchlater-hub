@@ -6,16 +6,17 @@ const DAY_MS = 86_400_000;
 
 /**
  * Units YouTube uses in "5 years ago" / "pred 5 leti". Whole words only: the old hub matched
- * prefixes, so "1.2M views" was read as 1.2 minutes.
+ * prefixes, so "1.2M views" was read as 1.2 minutes. Playlist rows use abbreviations: "pred 3 ted.",
+ * "pred 5 mes.", "pred 2 l." (but "pred 3 leti"). "m" is left out: minutes, months or millions.
  */
 const UNITS: { re: RegExp; days: number }[] = [
   { re: /^(?:seconds?|secs?|sekund\p{L}*)$/u, days: 1 / 86_400 },
   { re: /^(?:minutes?|mins?|minut\p{L}*)$/u, days: 1 / 1_440 },
-  { re: /^(?:hours?|hrs?|ur[aeio]?|urama|urami)$/u, days: 1 / 24 },
-  { re: /^(?:days?|dan|dni|dne|dnev\p{L}*)$/u, days: 1 },
-  { re: /^(?:weeks?|teden|tedn\p{L}*)$/u, days: 7 },
-  { re: /^(?:months?|mesec\p{L}*)$/u, days: MONTH_DAYS },
-  { re: /^(?:years?|yrs?|leto|let\p{L}*)$/u, days: YEAR_DAYS },
+  { re: /^(?:hours?|hrs?|h|ur[aeio]?|urama|urami)$/u, days: 1 / 24 },
+  { re: /^(?:days?|d|dan|dni|dne|dnev\p{L}*)$/u, days: 1 },
+  { re: /^(?:weeks?|wks?|w|ted|teden|tedn\p{L}*)$/u, days: 7 },
+  { re: /^(?:months?|mos?|mes|mesec\p{L}*)$/u, days: MONTH_DAYS },
+  { re: /^(?:years?|yrs?|y|l|leto|let\p{L}*)$/u, days: YEAR_DAYS },
 ];
 
 function unitDays(word: string): number | undefined {
