@@ -31,6 +31,9 @@ const WORDS = ['Kako', 'zgraditi', 'leseno', 'mizo', 'Recenzija', 'potovanje', '
 const AGES_SL = ['pred 2 dnevoma', 'pred 5 dnevi', 'pred 2 tednoma', 'pred 3 meseci', 'pred 1 letom', 'pred 4 leti', 'pred 11 leti', 'Pretočno predvajano pred 6 meseci'];
 const AGES_EN = ['3 days ago', '2 weeks ago', '1 month ago', '8 months ago', 'a year ago', '5 years ago'];
 
+/** Every 12th video belongs to an invented episode of a known franchise (topics, prompt 05). */
+const THEMED: Record<number, string> = { 3: 'Loki', 7: 'The Mandalorian' };
+
 export type FakeExportOptions = { count: number; seed?: number; exportedAt?: string; channels?: number; startIndex?: number };
 
 /**
@@ -46,6 +49,7 @@ export function fakeExportV1({ count, seed = 1, exportedAt = '2026-12-01T10:00:0
     for (let k = 0; k < 4; k++) r();
     const ch = Math.floor(r() * channels);
     const title = Array.from({ length: 3 + Math.floor(r() * 6) }, () => WORDS[Math.floor(r() * WORDS.length)]).join(' ') + ` #${n}`;
+    const themed = THEMED[n % 12];
     const views = Math.floor(r() ** 3 * 5_000_000);
     const dur = 30 + Math.floor(r() ** 2 * 10_000);
     const uploaded = r() < 0.7 ? AGES_SL[Math.floor(r() * AGES_SL.length)]! : AGES_EN[Math.floor(r() * AGES_EN.length)]!;
@@ -53,7 +57,7 @@ export function fakeExportV1({ count, seed = 1, exportedAt = '2026-12-01T10:00:0
       index: i + 1,
       playlistIndex: i + 1,
       videoId: fakeVideoId(n),
-      title,
+      title: themed ? `${themed} S01E${String((Math.floor(n / 12) % 24) + 1).padStart(2, '0')} reaction` : title,
       channel: `Kanal ${ch}`,
       channelUrl: ch % 3 === 0 ? `https://www.youtube.com/channel/${fakeChannelId(ch)}` : `https://www.youtube.com/@kanal${ch}`,
       url: `https://www.youtube.com/watch?v=${fakeVideoId(n)}&list=WL&index=${i + 1}`,

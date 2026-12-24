@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
+  assignTopics,
   buildGroups,
   buildScoreContext,
   channelKey,
@@ -11,17 +12,19 @@ import {
   type GroupingResult,
   type GroupOverride,
   type ScoreResult,
+  type TopicAssignment,
   type VideoGroup,
   type VideoRow,
 } from '@wlh/domain';
 import { useAuth } from '@/auth/AuthProvider';
-import { getActivity, getRules, getWatchPlans, listGroupOverrides, listImports } from './api';
+import { getActivity, getRules, getTopics, getWatchPlans, listGroupOverrides, listImports, type TopicsState } from './api';
 import { useData } from './data';
 import { today } from './hotkeys';
 
 /** Query keys of the prompt 04 data (invalidated after writes). */
 export const rulesKey = (uid: string | undefined) => ['rules', uid] as const;
 export const overridesKey = (uid: string | undefined) => ['group_overrides', uid] as const;
+export const topicsKey = (uid: string | undefined) => ['topics', uid] as const;
 export const plansKey = (uid: string | undefined) => ['watch_plans', uid] as const;
 export const activityKey = (uid: string | undefined) => ['activity', uid] as const;
 export const importsKey = (uid: string | undefined) => ['imports', uid] as const;
@@ -131,6 +134,30 @@ export function useGrouping(): { grouping: GroupingResult; overrides: GroupOverr
   return { grouping, overrides: overrides.data ?? [], ready: !loading && !overrides.isPending };
 }
 
+const NO_TOPICS: TopicsState = { topics: [], overrides: [] };
+let topicCache: { key: string; state: TopicsState; grouping: GroupingResult; value: TopicAssignment } | null = null;
+
+function cachedTopics(key: string, videos: readonly VideoRow[], state: TopicsState, grouping: GroupingResult): TopicAssignment {
+  if (topicCache && topicCache.key === key && topicCache.state === state && topicCache.grouping === grouping) return topicCache.value;
+  const value = assignTopics(videos, state.topics, state.overrides, grouping);
+  topicCache = { key, state, grouping, value };
+  return value;
+}
+
+/** Topics with their videos; like the groups, recomputed only when titles, topics or groups change. */
+export function useTopics() {
+  const { backend, session, status } = useAuth();
+  const { videos, loading } = useData();
+  const query = useQuery({ queryKey: topicsKey(session?.userId), queryFn: () => getTopics(backend), enabled: status === 'signedIn' });
+  const { grouping } = useGrouping();
+  const state = query.data ?? NO_TOPICS;
+  const key = useMemo(() => structureKey(videos), [videos]);
+  // `key` stands for the parts of `videos` topics read, so a decision does not recompute them.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const assignment = useMemo(() => cachedTopics(key, videos, state, grouping), [key, state, grouping]);
+  return { topics: state.topics, overrides: state.overrides, assignment, ready: !loading && !query.isPending, error: query.error };
+}
+
 /** Group members with their current (optimistic) state. */
 export function liveMembers(group: Pick<VideoGroup, 'members'>, byId: ReadonlyMap<string, VideoRow>): VideoRow[] {
   return group.members.map((m) => byId.get(m.video_id) ?? m);
@@ -175,9 +202,10 @@ export function useFilterContext(): FilterContext {
   const { grouping } = useGrouping();
   const timeline = useImportTimeline();
   const scores = useScores();
+  const { topicsOf } = useTopics().assignment;
   return useMemo(
-    () => ({ today: today(), latestImportId, watchedThreshold: threshold, scores, importDays: timeline.days, groupOf: grouping.groupOf }),
-    [latestImportId, threshold, scores, timeline.days, grouping.groupOf],
+    () => ({ today: today(), latestImportId, watchedThreshold: threshold, scores, importDays: timeline.days, groupOf: grouping.groupOf, topicsOf }),
+    [latestImportId, threshold, scores, timeline.days, grouping.groupOf, topicsOf],
   );
 }
 

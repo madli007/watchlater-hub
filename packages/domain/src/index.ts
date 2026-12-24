@@ -18,3 +18,4 @@ export * from './score';
 export * from './stats';
 export * from './plans';
 export * from './quality';
+export * from './topics';

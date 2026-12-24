@@ -6,8 +6,32 @@
 - [x] **02 uvoz in triage** — domena, uvoz s predogledom, triage (računalnik + telefon), razveljavitev, čiščenje
 - [x] **03 skripta in sinhronizacija** — nova skripta, žetoni, pošiljanje v hub, brisanje in poročilo
 - [x] **04 pravila, serije, statistika, plani** — pravila, skupine, plani, statistika, kakovost; migracija nameščena
+- [x] **05 tematike** — tematike po izrazih, kanalih, serijah in ročno; filter, pravila, statistika; **migracija še ni nameščena**
 
 ## Dnevnik
+
+### 2026-12-24 — prompt 05: tematike
+
+- **Baza:** `20261224213000_topics.sql` (`topics`, `topic_overrides`; RPC `get_topics`, `save_topic`, `delete_topic`,
+  `set_topic_overrides`). V bazi so samo definicije in ročni popravki, pripadnost računa odjemalec. Tematike, ki jo uporablja pravilo,
+  ni mogoče izbrisati. Revizija pravil vključuje tematike samo, če jih katero pravilo uporablja: sprememba med pregledom in potrditvijo
+  uvoza potrditev zavrne. Kopija vsebuje tematike, starejše kopije se še obnovijo. **Na pravi projekt še ni nameščena; namesti jo
+  pred objavo kode.**
+- **Domena:** `topics` (cele besede in fraze, `*`, izločitve; razlogi; ročno ima prednost; vgrajeni predlogi in predlogi iz podatkov),
+  `config.topics` v pravilih, tematike ob uvozu na stanju po uvozu, filter `topic`, kategorija kakovosti `orphan_topics`.
+- **Spletna aplikacija:** stran Tematike, gumb »Tematika« v Triage (filter in množični popravek), Ctrl+K, podrobnosti videa, Skupine
+  (»Dodaj serijo v tematiko«), Novo (vir), Pravila, Statistika, Kakovost.
+- **Popravljena starejša napaka:** razveljavitev dejanja, ki ni iz vrste odločitev (Zgodovina, pravila, Ctrl+K), je seznam videov
+  prenesla enkrat **za vsak video** (571 videov = 571 prenosov) in aplikacijo za nekaj minut zasedla. Zdaj enkrat
+  (`decision-queue.test.ts`). To je verjetno tudi vzrok za opombo pri promptu 04, da se je `__wlhMock.sql()` ustavil.
+- Popravljeno tudi: zadetki v Ctrl+K so med tipkanjem izginjali (cmdk si zapomni prve ključne besede).
+- **Meritve (20 tematik × 30 izrazov, Node):** 5k ≈ 85 ms, 20k ≈ 265–280 ms (cilj < 300). Brskalnik (dev, 2 tematiki, 5k → 20k):
+  račun ≈ 0,55 s, celoten pregled uvoza 3,1–3,7 s, ker mock vseh pet klicev v bazo izvede zaporedno (≈ 2,5 s). Cilj < 2 s v mocku
+  torej **ni dosežen**, na pravem Supabaseu ni izmerjen.
+- **Brskalnik (mock, 5.000 in 20.000 izmišljenih videov):** predlog → filter → množično dejanje → razveljavitev; izločitev in vrnitev
+  videa; množično dodajanje; neznana tematika v povezavi; pravilo s tematiko (uporaba, razveljavitev, uvoz s 1.333 izidi); tematika
+  spremenjena med pregledom in potrditvijo (nič zapisano); brisanje uporabljene; 375×812 brez vodoravnega drsenja; obe temi.
+- **Testi:** domena + web + skripta 271, PGlite 308; lint, typecheck, build in pregled builda brez napak.
 
 ### 2026-12-24 — starost videov (skripta 1.0.2)
 
@@ -238,7 +262,8 @@ razveljavitev v Novo ni vrnila na video; »1 sporov«/»1 videov« (slovenska dv
 
 ## Ni bilo preverjeno
 
-- Pregled uvoza 20k v brskalniku (merjeno samo v Node).
+- Pregled uvoza 20k v brskalniku proti pravemu Supabaseu (v mocku 3,1–3,7 s, od tega račun ≈ 0,55 s).
+- Pokritost vgrajenih izrazov tematik na pravem seznamu (ocenjena samo s podobno poizvedbo: ≈ 42 % videov v 9 tematikah).
 - **Edge Functions s pravim žetonom** (prvi pravi izvoz in poročilo) — preizkušeni samo z neveljavnimi žetoni, baza v transakciji.
 - **Skripta na pravem YouTubu in v pravem Tampermonkeyju** — preverjeno samo na izmišljenih straneh (jsdom in lab z GM_* nadomestki).
   Selektorji za meni ⋮, oznake »Odstrani iz …«, glavo in opozorilo o skritih videih so iz 0.9.0 in fixtur, ne iz trenutnega YouTuba.

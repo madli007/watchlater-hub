@@ -190,7 +190,7 @@ describe('data quality', () => {
       overrideDiagnostics: overrideDiagnostics(overrides, videos.filter((x) => x.present)),
     });
     const count = Object.fromEntries(q.map((c) => [c.key, c.count]));
-    expect(count).toEqual({ unavailable: 1, missing_metadata: 2, unparsed_date: 1, unparsed_views: 1, handle_changed: 1, orphan_overrides: 1, long_absent: 1 });
+    expect(count).toEqual({ unavailable: 1, missing_metadata: 2, unparsed_date: 1, unparsed_views: 1, handle_changed: 1, orphan_overrides: 1, orphan_topics: 0, long_absent: 1 });
     expect(q.find((c) => c.key === 'handle_changed')!.channels![0]!.handles).toEqual(['@new', '@old']);
     expect(q.find((c) => c.key === 'handle_changed')!.info).toBe(true);
   });

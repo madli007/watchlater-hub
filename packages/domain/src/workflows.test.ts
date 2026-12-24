@@ -365,14 +365,14 @@ describe('reconciliation report', () => {
 describe('backup format', () => {
   it('round-trips and validates', () => {
     const backup = makeBackup(
-      { imports: [{ id: 'i', source: 'file', status: 'committed' }], videos: [{ video_id: id(1), decision: 'keep' }], import_changes: [], saved_views: [], action_log: [], cleanup_runs: [], reconciliations: [], rules: [], group_overrides: [], watch_plans: [], watch_plan_items: [] },
+      { imports: [{ id: 'i', source: 'file', status: 'committed' }], videos: [{ video_id: id(1), decision: 'keep' }], import_changes: [], saved_views: [], action_log: [], cleanup_runs: [], reconciliations: [], rules: [], group_overrides: [], watch_plans: [], watch_plan_items: [], topics: [], topic_overrides: [] },
       NOW,
     );
     const res = parseBackup(JSON.parse(JSON.stringify(backup)));
     expect(res.ok).toBe(true);
     if (res.ok) expect(backupCounts(res.data.tables)).toMatchObject({ imports: 1, videos: 1 });
     // A backup from before prompt 04 (no rules/groups/plans) is still valid.
-    const NEW = ['rules', 'group_overrides', 'watch_plans', 'watch_plan_items'];
+    const NEW = ['rules', 'group_overrides', 'watch_plans', 'watch_plan_items', 'topics', 'topic_overrides'];
     const oldTables = Object.fromEntries(Object.entries(backup.tables).filter(([k]) => !NEW.includes(k)));
     const old = parseBackup({ ...backup, tables: oldTables });
     expect(old.ok && backupCounts(old.data.tables)).toMatchObject({ rules: 0, watch_plans: 0, videos: 1 });

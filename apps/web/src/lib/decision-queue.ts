@@ -302,17 +302,20 @@ export class DecisionQueue {
   private async sendUndo(cmd: UndoCommand) {
     const result = await undoAction(this.backend, cmd.id, cmd.target);
     const updates = new Map<string, Partial<VideoRow>>();
+    let unknown = false;
     for (const r of result.restored) {
       const state = cmd.restore.get(r.video_id);
       const row = this.rows.getRow(r.video_id);
       if (row) this.rebase(r.video_id, row.version, r.version, cmd);
       if (state) updates.set(r.video_id, { ...state, version: r.version });
-      else this.rows.invalidate();
+      else unknown = true;
     }
     for (const s of result.skipped) {
       if (s.server) updates.set(s.video_id, { ...userState(s.server), version: s.server.version });
     }
     this.rows.updateRows(updates);
+    // Once per command: every call refetches the whole list.
+    if (unknown) this.rows.invalidate();
     this.events.undone?.(cmd, result);
   }
 

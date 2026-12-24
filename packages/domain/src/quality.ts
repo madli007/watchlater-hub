@@ -1,8 +1,9 @@
 import type { OverrideDiagnostic } from './grouping';
+import type { TopicDiagnostic } from './topics';
 import type { VideoRow } from './video';
 
 /** Data quality checks (ported from buildDataQuality in the old hub's analytics.mjs). */
-export type QualityKey = 'unavailable' | 'missing_metadata' | 'unparsed_date' | 'unparsed_views' | 'handle_changed' | 'orphan_overrides' | 'long_absent';
+export type QualityKey = 'unavailable' | 'missing_metadata' | 'unparsed_date' | 'unparsed_views' | 'handle_changed' | 'orphan_overrides' | 'orphan_topics' | 'long_absent';
 
 export type ChannelIdentity = { channelId: string; handles: string[]; names: string[]; videos: number };
 
@@ -15,6 +16,7 @@ export type QualityCategory = {
   videos: VideoRow[];
   channels?: ChannelIdentity[];
   overrides?: OverrideDiagnostic[];
+  topics?: TopicDiagnostic[];
   count: number;
 };
 
@@ -25,7 +27,7 @@ const DAY_MS = 86_400_000;
  */
 export function buildQuality(
   videos: readonly VideoRow[],
-  opts: { today: string; importDays: ReadonlyMap<string, string>; overrideDiagnostics?: readonly OverrideDiagnostic[]; absentDays?: number },
+  opts: { today: string; importDays: ReadonlyMap<string, string>; overrideDiagnostics?: readonly OverrideDiagnostic[]; topicDiagnostics?: readonly TopicDiagnostic[]; absentDays?: number },
 ): QualityCategory[] {
   const present = videos.filter((v) => v.present);
   const absentDays = opts.absentDays ?? 60;
@@ -103,6 +105,15 @@ export function buildQuality(
       videos: [],
       overrides: stale,
       count: stale.length,
+    },
+    {
+      key: 'orphan_topics',
+      label: 'Osiroteli deli tematik',
+      detail: 'Ročni popravki za videe, ki niso več na seznamu, in serije, ki nimajo več nobenega videa. Ne motijo; ko se videi vrnejo, spet veljajo.',
+      info: false,
+      videos: [],
+      topics: [...(opts.topicDiagnostics ?? [])],
+      count: (opts.topicDiagnostics ?? []).reduce((n, d) => n + d.missingVideos.length + d.missingSeries.length, 0),
     },
     {
       key: 'long_absent',

@@ -8,6 +8,8 @@ const OWNER_IMPORT = OWNER.slice(0, 8) + '-0000-4000-8000-00000000000A';
 const OWNER_RUN = OWNER.slice(0, 8) + '-0000-4000-8000-0000000000fA';
 const OWNER_PLAN = OWNER.slice(0, 8) + '-0000-4000-8000-0000000000eA';
 
+const OWNER_TOPIC = OWNER.slice(0, 8) + '-0000-4000-8000-0000000000dA';
+
 const TABLES: Record<string, { insert: string; touch: string }> = {
   videos: {
     insert: `insert into public.videos (owner_id, video_id) values ('${OWNER}', 'newvideo001')`,
@@ -48,6 +50,11 @@ const TABLES: Record<string, { insert: string; touch: string }> = {
   watch_plan_items: {
     insert: `insert into public.watch_plan_items (owner_id, plan_id, video_id) values ('${OWNER}', '${OWNER_PLAN}', 'ownerextra1')`,
     touch: 'outcome',
+  },
+  topics: { insert: `insert into public.topics (owner_id, name) values ('${OWNER}', 'Nova tematika')`, touch: 'name' },
+  topic_overrides: {
+    insert: `insert into public.topic_overrides (owner_id, topic_id, video_id, kind) values ('${OWNER}', '${OWNER_TOPIC}', 'ownerextra1', 'include')`,
+    touch: 'kind',
   },
   ingest_items: {
     insert: `insert into public.ingest_items (owner_id, import_id, chunk, items, item_count) values ('${OWNER}', '${OWNER_IMPORT}', 7, '[]', 1)`,
@@ -197,6 +204,10 @@ describe('RPC access', () => {
     delete_watch_plan: `select public.delete_watch_plan('${OWNER_PLAN}')`,
     get_watch_plans: 'select public.get_watch_plans()',
     get_activity: 'select public.get_activity()',
+    get_topics: 'select public.get_topics()',
+    save_topic: `select public.save_topic('{"name":"x"}')`,
+    delete_topic: `select public.delete_topic('${OWNER_TOPIC}')`,
+    set_topic_overrides: `select public.set_topic_overrides('${OWNER_TOPIC}', array['ownerextra1'], '{}', '{}')`,
   };
   /** Read-only invoker functions: RLS filters them instead of require_user(). */
   const RLS_READS = new Set(['get_videos', 'get_backup_tables', 'get_ingest_tokens', 'get_ingest_payload', 'get_watch_plans', 'get_activity']);
@@ -282,12 +293,16 @@ describe('RPC access', () => {
       RPC_CALLS.commit_reconciliation!,
       RPC_CALLS.update_cleanup_draft!,
       RPC_CALLS.delete_watch_plan!,
+      RPC_CALLS.delete_topic!,
+      RPC_CALLS.set_topic_overrides!,
+      `select public.save_topic('{"id":"${OWNER_TOPIC}","name":"Prevzeta"}')`,
       `select public.save_watch_plan('{"id":"${OWNER_PLAN}","name":"Prevzet","items":[{"video_id":"ownerextra1"}]}')`,
       `select public.apply_rule_changes(gen_random_uuid(), 'x', md5(''), '[{"video_id":"ownerextra1","rule_id":"${OWNER_PLAN}","decision":"delete"}]')`,
     ];
     const runBefore = await db.query(`select status, video_ids from public.cleanup_runs where id = '${OWNER_RUN}'`);
     const ownerRows = `select (select count(*) from public.rules where owner_id = '${OWNER}')::int as rules,
-      (select string_agg(name || ':' || (select count(*) from public.watch_plan_items i where i.plan_id = p.id), ',') from public.watch_plans p where owner_id = '${OWNER}') as plans`;
+      (select string_agg(name || ':' || (select count(*) from public.watch_plan_items i where i.plan_id = p.id), ',') from public.watch_plans p where owner_id = '${OWNER}') as plans,
+      (select string_agg(name || ':' || (select count(*) from public.topic_overrides i where i.topic_id = p.id), ',') from public.topics p where owner_id = '${OWNER}') as topics`;
     const ownerBefore = await db.query(ownerRows);
     // All attempts in one transaction, then look at the owner's rows before it is rolled back.
     const seen = await asActor(db, stranger, async (tx) => {

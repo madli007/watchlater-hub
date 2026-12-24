@@ -7,7 +7,7 @@ export const BACKUP_VERSION = 1;
  * Tables in a backup, in restore order (parents first). `import_items` is staging/membership only
  * and is not part of the backup (it would multiply the size by the number of imports).
  */
-export const BACKUP_TABLES = ['imports', 'videos', 'import_changes', 'saved_views', 'action_log', 'cleanup_runs', 'reconciliations', 'rules', 'group_overrides', 'watch_plans', 'watch_plan_items'] as const;
+export const BACKUP_TABLES = ['imports', 'videos', 'import_changes', 'saved_views', 'action_log', 'cleanup_runs', 'reconciliations', 'rules', 'group_overrides', 'watch_plans', 'watch_plan_items', 'topics', 'topic_overrides'] as const;
 export type BackupTable = (typeof BACKUP_TABLES)[number];
 
 export const BACKUP_TABLE_LABELS: Record<BackupTable, string> = {
@@ -22,6 +22,8 @@ export const BACKUP_TABLE_LABELS: Record<BackupTable, string> = {
   group_overrides: 'Popravki skupin',
   watch_plans: 'Plani ogleda',
   watch_plan_items: 'Videi v planih',
+  topics: 'Tematike',
+  topic_overrides: 'Popravki tematik',
 };
 
 const row = (required: string[]) =>
@@ -44,6 +46,9 @@ export const backupSchema = z.object({
     group_overrides: z.array(row(['id', 'kind'])).default([]),
     watch_plans: z.array(row(['id', 'name'])).default([]),
     watch_plan_items: z.array(row(['plan_id', 'video_id'])).default([]),
+    // Added with prompt 05.
+    topics: z.array(row(['id', 'name'])).default([]),
+    topic_overrides: z.array(row(['topic_id', 'video_id', 'kind'])).default([]),
   }),
 });
 

@@ -1,11 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { Command } from 'cmdk';
-import { AlertTriangle, Check, Pencil, Play, Plus, Search, Trash2, Wand2 } from 'lucide-react';
+import { AlertTriangle, Check, Pencil, Play, Plus, Trash2, Wand2 } from 'lucide-react';
 import { useDeferredValue, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { toast } from 'sonner';
 import {
-  channelOptions,
+  assignTopics,
+  buildGroups,
   DECISION_LABELS,
   describeRulePlan,
   emptyRuleConfig,
@@ -17,35 +17,41 @@ import {
   RULE_MODE_LABELS,
   RULE_MODES,
   ruleMatches,
+  ruleUsesTopics,
   sortRules,
   validateRule,
   videoCount,
   type Rule,
   type RuleDecision,
   type RulePlan,
+  type Topic,
+  type TopicsOf,
   type VideoRow,
 } from '@wlh/domain';
 import { useAuth } from '@/auth/AuthProvider';
-import { ChannelAvatar } from '@/components/filters';
 import { MiniVideoList, useApplyRulePlan, WordsInput } from '@/components/insights-ui';
+import { ChannelMulti, MultiPicker } from '@/components/MultiPicker';
 import { Alert, Button, Card, ConfirmDialog, Dialog, EmptyState, Input, Label, PageHeader, Segmented, Select, Spinner } from '@/components/ui';
 import { DecisionPill } from '@/components/video';
-import { deleteRule, describeError, saveRule } from '@/lib/api';
+import { deleteRule, describeError, getRules, getTopics, listGroupOverrides, saveRule } from '@/lib/api';
 import { useData } from '@/lib/data';
-import { rulesKey, useRules } from '@/lib/insights';
+import { overridesKey, rulesKey, topicsKey, useRules, useTopics } from '@/lib/insights';
 import { cn } from '@/lib/utils';
 
 type Draft = Omit<Rule, 'id'> & { id: string | null };
 
 const newDraft = (): Draft => ({ id: null, name: '', kind: 'keyword', config: emptyRuleConfig(), decision: null, tag: null, mode: 'suggest', priority: 0, enabled: true });
 
-function ruleSummary(r: Pick<Rule, 'kind' | 'config'>): string {
+const topicNames = (ids: readonly string[], topics: readonly Topic[]) => ids.map((id) => topics.find((t) => t.id === id)?.name ?? 'neznana tematika').join(', ');
+
+function ruleSummary(r: Pick<Rule, 'kind' | 'config'>, topics: readonly Topic[]): string {
   const c = r.config;
   const parts: string[] = [];
   if (r.kind === 'channel') parts.push(`kanali: ${c.channels.map((k) => c.channelLabels[k] ?? k).join(', ')}`);
   else {
     if (c.keywords.length) parts.push(`besede: ${c.keywords.join(', ')}`);
     if (c.negative.length) parts.push(`brez: ${c.negative.join(', ')}`);
+    if (c.topics.length) parts.push(`tematika: ${topicNames(c.topics, topics)}`);
     if (c.channels.length) parts.push(`le kanali: ${c.channels.map((k) => c.channelLabels[k] ?? k).join(', ')}`);
     if (c.tags.length) parts.push(`oznake (${c.tagLogic === 'and' ? 'vse' : 'katera koli'}): ${c.tags.join(', ')}`);
   }
@@ -57,9 +63,11 @@ export function RulesPage() {
   const queryClient = useQueryClient();
   const { videos, loading } = useData();
   const rules = useRules();
+  const { topics, assignment, ready: topicsReady } = useTopics();
+  const { topicsOf } = assignment;
   const applyPlan = useApplyRulePlan();
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [applying, setApplying] = useState<{ rule: Rule; plan: RulePlan } | null>(null);
+  const [applying, setApplying] = useState<{ rule: Rule; plan: RulePlan; revision: string } | null>(null);
   const [removing, setRemoving] = useState<Rule | null>(null);
   const [busy, setBusy] = useState(false);
   const present = useMemo(() => videos.filter((v) => v.present), [videos]);
@@ -69,8 +77,35 @@ export function RulesPage() {
   // Matches and conflicts of all enabled rules on the current list (as "Uporabi na obstoječih" would see them).
   const overview = useMemo(() => {
     const enabled = sorted.filter((r) => r.enabled);
-    return planRuleChanges(present, enabled, { kind: 'manual', ruleIds: new Set(enabled.map((r) => r.id)) });
-  }, [present, sorted]);
+    return planRuleChanges(present, enabled, { kind: 'manual', ruleIds: new Set(enabled.map((r) => r.id)) }, topicsOf);
+  }, [present, sorted, topicsOf]);
+
+  /**
+   * Fresh rules first, then what they depend on: if a topic changes in between, the revision is the
+   * older one and the server rejects the write, never the other way round.
+   */
+  async function openApply(id: string) {
+    const uid = session?.userId;
+    try {
+      const state = await queryClient.fetchQuery({ queryKey: rulesKey(uid), queryFn: () => getRules(backend), staleTime: 0 });
+      const rule = state.rules.find((r) => r.id === id);
+      if (!rule) {
+        toast.warning('Tega pravila ni več.');
+        return;
+      }
+      let fresh: TopicsOf | undefined;
+      if (state.rules.some(ruleUsesTopics)) {
+        const [t, groupOverrides] = await Promise.all([
+          queryClient.fetchQuery({ queryKey: topicsKey(uid), queryFn: () => getTopics(backend), staleTime: 0 }),
+          queryClient.fetchQuery({ queryKey: overridesKey(uid), queryFn: () => listGroupOverrides(backend), staleTime: 0 }),
+        ]);
+        fresh = assignTopics(present, t.topics, t.overrides, buildGroups(present, groupOverrides)).topicsOf;
+      }
+      setApplying({ rule, plan: planRuleChanges(present, sortRules(state.rules), { kind: 'manual', ruleIds: new Set([id]) }, fresh), revision: state.revision });
+    } catch (e) {
+      toast.error(describeError(e));
+    }
+  }
 
   async function toggle(rule: Rule) {
     try {
@@ -106,7 +141,7 @@ export function RulesPage() {
           </Button>
         }
       />
-      {rules.isPending || loading ? <Spinner /> : null}
+      {rules.isPending || loading || !topicsReady ? <Spinner /> : null}
       {rules.isError ? <Alert tone="danger" title="Pravil ni bilo mogoče naložiti">{describeError(rules.error)}</Alert> : null}
       {rules.data && !sorted.length ? (
         <EmptyState icon={<Wand2 className="size-6" />} title="Še ni pravil" action={<Button onClick={() => setDraft(newDraft())}>Ustvari prvo pravilo</Button>}>
@@ -149,7 +184,7 @@ export function RulesPage() {
                         {r.tag ? <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[11px] text-accent">#{r.tag}</span> : null}
                       </p>
                       <p className="mt-1 text-xs text-muted">
-                        {RULE_KIND_LABELS[r.kind]} · {ruleSummary(r)}
+                        {RULE_KIND_LABELS[r.kind]} · {ruleSummary(r, topics)}
                       </p>
                       <p className="mt-1 text-xs text-muted">
                         {RULE_MODE_LABELS[r.mode]} · prednost {r.priority} ·{' '}
@@ -159,7 +194,7 @@ export function RulesPage() {
                       </p>
                     </div>
                     <div className="flex flex-wrap gap-1">
-                      <Button size="sm" variant="secondary" onClick={() => setApplying({ rule: r, plan: planRuleChanges(present, sorted, { kind: 'manual', ruleIds: new Set([r.id]) }) })}>
+                      <Button size="sm" variant="secondary" onClick={() => void openApply(r.id)}>
                         <Play className="size-3.5" aria-hidden /> Uporabi na obstoječih
                       </Button>
                       <Button size="iconSm" variant="ghost" aria-label={`Uredi ${r.name}`} onClick={() => setDraft({ ...r })}>
@@ -187,6 +222,8 @@ export function RulesPage() {
           initial={draft}
           others={sorted.filter((r) => r.id !== draft.id)}
           videos={present}
+          topics={topics}
+          topicsOf={topicsOf}
           onClose={() => setDraft(null)}
           onSaved={async () => {
             setDraft(null);
@@ -199,9 +236,9 @@ export function RulesPage() {
         state={applying}
         onClose={() => setApplying(null)}
         onConfirm={async () => {
-          if (!applying || !rules.data) return;
+          if (!applying) return;
           setBusy(true);
-          const ok = await applyPlan(applying.plan, rules.data.revision, `Pravilo »${applying.rule.name}«`);
+          const ok = await applyPlan(applying.plan, applying.revision, `Pravilo »${applying.rule.name}«`);
           setBusy(false);
           if (ok) setApplying(null);
           else setApplying(null);
@@ -272,7 +309,7 @@ export function PlanPreview({ plan }: { plan: RulePlan }) {
   );
 }
 
-function RuleEditor({ initial, others, videos, onClose, onSaved }: { initial: Draft; others: Rule[]; videos: VideoRow[]; onClose(): void; onSaved(): Promise<void> }) {
+function RuleEditor({ initial, others, videos, topics, topicsOf, onClose, onSaved }: { initial: Draft; others: Rule[]; videos: VideoRow[]; topics: Topic[]; topicsOf: TopicsOf; onClose(): void; onSaved(): Promise<void> }) {
   const { backend } = useAuth();
   const [d, setD] = useState<Draft>(initial);
   const [busy, setBusy] = useState(false);
@@ -286,17 +323,19 @@ function RuleEditor({ initial, others, videos, onClose, onSaved }: { initial: Dr
   const preview = useMemo(() => {
     const rule: Rule = { ...deferred, id: deferred.id ?? '00000000-0000-4000-8000-000000000000', tag: deferred.tag ? normalizeTag(deferred.tag) || null : null };
     if (validateRule(rule).some((p) => !p.startsWith('Pravilo potrebuje ime') && !p.startsWith('Pravilo mora'))) return null;
-    const matches = videos.filter((v) => ruleMatches(rule, v));
-    const plan = planRuleChanges(videos, [...others.filter((r) => r.enabled), rule], { kind: 'manual', ruleIds: new Set([rule.id]) });
+    const matches = videos.filter((v) => ruleMatches(rule, v, topicsOf));
+    const plan = planRuleChanges(videos, [...others.filter((r) => r.enabled), rule], { kind: 'manual', ruleIds: new Set([rule.id]) }, topicsOf);
     return { matches, plan };
-  }, [deferred, videos, others]);
+  }, [deferred, videos, others, topicsOf]);
 
   async function save() {
     setBusy(true);
     setError(null);
     try {
       const { id, ...rest } = d;
-      await saveRule(backend, { ...(id ? { id } : {}), ...rest, tag: d.tag ? normalizeTag(d.tag) || null : null });
+      // Only the keyword kind reads topics; a leftover would block deleting the topic.
+      const config = d.kind === 'keyword' ? d.config : { ...d.config, topics: [] };
+      await saveRule(backend, { ...(id ? { id } : {}), ...rest, config, tag: d.tag ? normalizeTag(d.tag) || null : null });
       toast.success(`Pravilo »${d.name.trim()}« shranjeno.`);
       await onSaved();
     } catch (e) {
@@ -351,6 +390,18 @@ function RuleEditor({ initial, others, videos, onClose, onSaved }: { initial: Dr
                 <WordsInput id="rule-neg" value={d.config.negative} onChange={(v) => setConfig('negative', v)} placeholder="live, v živo" />
               </div>
             </>
+          ) : null}
+          {d.kind === 'keyword' && (topics.length || d.config.topics.length) ? (
+            <MultiPicker
+              label={d.config.keywords.length ? 'Samo v tematikah (neobvezno, katera koli)' : 'Tematike (katera koli; dovolj tudi brez besed)'}
+              options={topics.map((t) => ({ key: t.id, label: t.name }))}
+              value={d.config.topics}
+              nameOf={(id) => topicNames([id], topics)}
+              placeholder="Išči tematiko …"
+              empty="Ni take tematike."
+              removeLabel="Odstrani tematiko"
+              onToggle={(id) => setConfig('topics', d.config.topics.includes(id) ? d.config.topics.filter((t) => t !== id) : [...d.config.topics, id])}
+            />
           ) : null}
           {d.kind !== 'tag' ? (
             <ChannelMulti
@@ -439,63 +490,5 @@ function RuleEditor({ initial, others, videos, onClose, onSaved }: { initial: Dr
         </section>
       </form>
     </Dialog>
-  );
-}
-
-const pickerItem = 'flex min-h-10 cursor-pointer items-center gap-2 rounded-lg px-2 text-sm data-[selected=true]:bg-accent-soft';
-
-function ChannelMulti({
-  videos,
-  value,
-  labels,
-  onChange,
-  label,
-}: {
-  videos: VideoRow[];
-  value: string[];
-  labels: Record<string, string>;
-  onChange(channels: string[], labels: Record<string, string>): void;
-  label: string;
-}) {
-  const [search, setSearch] = useState('');
-  const channels = useMemo(() => channelOptions(videos), [videos]);
-  const toggle = (key: string, name: string) => {
-    if (value.includes(key)) {
-      onChange(
-        value.filter((k) => k !== key),
-        Object.fromEntries(Object.entries(labels).filter(([k]) => k !== key)),
-      );
-    } else onChange([...value, key], { ...labels, [key]: name });
-  };
-  return (
-    <div className="space-y-1">
-      <p className="text-sm font-medium">{label}</p>
-      {value.length ? (
-        <div className="flex flex-wrap gap-1">
-          {value.map((k) => (
-            <button key={k} type="button" className="min-h-8 rounded-full border border-accent/50 bg-accent-soft px-2 text-xs text-accent" onClick={() => toggle(k, labels[k] ?? k)} aria-label={`Odstrani kanal ${labels[k] ?? k}`}>
-              {labels[k] ?? k} ×
-            </button>
-          ))}
-        </div>
-      ) : null}
-      <Command label={label} shouldFilter className="rounded-lg border border-border">
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden />
-          <Command.Input value={search} onValueChange={setSearch} placeholder="Išči kanal …" className="min-h-10 w-full rounded-t-lg border-b border-border bg-transparent pl-9 pr-3 text-base outline-none sm:text-sm" />
-        </div>
-        <Command.List className="max-h-40 overflow-y-auto p-1">
-          <Command.Empty className="px-2 py-3 text-xs text-muted">Ni takega kanala.</Command.Empty>
-          {channels.slice(0, search ? 500 : 30).map((c) => (
-            <Command.Item key={c.key} value={`${c.label} ${c.key}`} onSelect={() => toggle(c.key, c.label)} className={pickerItem}>
-              <ChannelAvatar label={c.label} channelKey={c.key} className="size-6" />
-              <span className="min-w-0 flex-1 truncate">{c.label}</span>
-              <span className="text-xs tabular-nums text-muted">{c.count}</span>
-              {value.includes(c.key) ? <Check className="size-4 text-accent" aria-hidden /> : null}
-            </Command.Item>
-          ))}
-        </Command.List>
-      </Command>
-    </div>
   );
 }

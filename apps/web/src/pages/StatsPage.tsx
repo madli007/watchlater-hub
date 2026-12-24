@@ -7,16 +7,18 @@ import {
   cohortsByMonth,
   computeKpis,
   topChannels,
+  topicStats,
   weeklyFlow,
   type AgeMatrix,
   type ChannelRow,
   type Cohort,
+  type TopicStats,
   type WeekFlow,
 } from '@wlh/domain';
 import { Card, PageHeader, Segmented, Spinner, Stat } from '@/components/ui';
 import { useData } from '@/lib/data';
 import { today, useMediaQuery } from '@/lib/hotkeys';
-import { useActivity, useImportTimeline } from '@/lib/insights';
+import { useActivity, useImportTimeline, useTopics } from '@/lib/insights';
 import { cn } from '@/lib/utils';
 
 const nf = (n: number, digits = 0) => n.toLocaleString('sl-SI', { maximumFractionDigits: digits, minimumFractionDigits: 0 });
@@ -39,6 +41,8 @@ export function StatsPage() {
   const desktop = useMediaQuery('(min-width: 1024px)');
   const [by, setBy] = useState<'count' | 'hours' | 'added'>('count');
   const day = today();
+  const { topics, assignment } = useTopics();
+  const topicRows = useMemo(() => topicStats(videos, topics, assignment.topicsOf), [videos, topics, assignment]);
 
   const kpis = useMemo(() => computeKpis(videos, activity.data ?? [], day), [videos, activity.data, day]);
   const channels = useMemo(() => channelStats(videos, latestImportId), [videos, latestImportId]);
@@ -87,6 +91,8 @@ export function StatsPage() {
         <TopChannels rows={top} by={by} />
       </Card>
 
+      {topics.length ? <TopTopicsCard stats={topicRows} /> : null}
+
       {desktop ? (
         <div className="mt-6 space-y-6">
           <MatrixCard videos={videos} day={day} />
@@ -100,6 +106,53 @@ export function StatsPage() {
         <p className="mt-6 text-xs text-muted">Matrika kanal × starost, tok po tednih in kohorte so na večjem zaslonu.</p>
       )}
     </>
+  );
+}
+
+function TopTopicsCard({ stats }: { stats: TopicStats }) {
+  const [by, setBy] = useState<'count' | 'seconds'>('count');
+  const rows = [...stats.rows].filter((r) => r.count).sort((a, b) => b[by] - a[by]).slice(0, 10);
+  const max = Math.max(1, ...rows.map((r) => r[by]));
+  return (
+    <Card className="mt-6 p-4">
+      <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-semibold">Največje tematike</h2>
+        <Segmented<'count' | 'seconds'>
+          label="Razvrsti tematike po"
+          value={by}
+          onChange={setBy}
+          options={[
+            { value: 'count', label: 'Videi' },
+            { value: 'seconds', label: 'Ure' },
+          ]}
+        />
+      </div>
+      <p className="mb-3 text-xs text-muted">
+        V tematikah je {nf(stats.covered)} od {nf(stats.total)} videov. Video v več tematikah ({nf(stats.multiple)}) se šteje v vsaki.
+      </p>
+      <ol className="space-y-2">
+        {rows.map((r) => {
+          const value = by === 'count' ? nf(r.count) : `${nf(r.seconds / 3600, 1)} h`;
+          const decided = pct((r.count - r.decisions.undecided) / r.count);
+          return (
+            <li key={r.id}>
+              <Link to={`/triage?topic=${r.id}`} className="block rounded-lg p-1 hover:bg-surface-2" aria-label={`${r.name}: ${value}, odločenih ${decided}. Odpri v Triage.`}>
+                <div className="flex items-baseline justify-between gap-2 text-sm">
+                  <span className="truncate font-medium">{r.name}</span>
+                  <span className="shrink-0 tabular-nums text-muted">
+                    {value} · odločenih {decided}
+                  </span>
+                </div>
+                <div className="mt-1 h-2 rounded-full bg-surface-2" aria-hidden>
+                  <div className="h-2 rounded-full bg-accent" style={{ width: `${(r[by] / max) * 100}%` }} />
+                </div>
+              </Link>
+            </li>
+          );
+        })}
+      </ol>
+      {!rows.length ? <p className="text-sm text-muted">Nobena tematika nima videov.</p> : null}
+    </Card>
   );
 }
 

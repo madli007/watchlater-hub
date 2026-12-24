@@ -153,6 +153,7 @@ export function createMockBackend(): Backend {
         set local wlh.allow_video_delete = 'on';
         delete from public.ingest_items; delete from public.ingest_tokens;
         delete from public.reconciliations; delete from public.cleanup_runs; delete from public.action_log;
+        delete from public.topics; delete from public.rules; delete from public.group_overrides; delete from public.watch_plans;
         delete from public.saved_views; delete from public.import_changes; delete from public.import_items;
         delete from public.videos; delete from public.imports;
         commit;`);

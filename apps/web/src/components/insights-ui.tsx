@@ -80,7 +80,7 @@ export function useApplyRulePlan() {
       return true;
     } catch (e) {
       if (isRulesChanged(e)) {
-        toast.warning('Pravila so se medtem spremenila (drug zavihek ali naprava). Predogled sem osvežil, preveri ga znova.');
+        toast.warning('Pravila ali tematike so se medtem spremenile (drug zavihek ali naprava). Nič ni zapisano; odpri predogled znova.');
         await queryClient.invalidateQueries({ queryKey: rulesKey(uid) });
       } else toast.error(describeError(e));
       return false;
@@ -170,7 +170,9 @@ export function AddToPlanDialog({ open, onOpenChange, videoIds, onDone }: { open
 export function useGroupOverrideActions() {
   const { backend, session } = useAuth();
   const queryClient = useQueryClient();
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: overridesKey(session?.userId) });
+  // The rules revision covers group corrections when a rule uses a topic (series).
+  const invalidate = () =>
+    Promise.all([queryClient.invalidateQueries({ queryKey: overridesKey(session?.userId) }), queryClient.invalidateQueries({ queryKey: rulesKey(session?.userId) })]);
   return {
     async save(kind: 'merge' | 'split' | 'exclude' | 'alias', payload: Record<string, unknown>, message: string): Promise<boolean> {
       try {

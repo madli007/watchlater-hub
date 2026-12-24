@@ -21,6 +21,7 @@ import {
 import { useAuth } from '@/auth/AuthProvider';
 import { describeError, listSavedViews, type SavedView } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { TopicPicker } from './topics-ui';
 import { DECISION_TONE } from './video';
 import { Button, Dialog, Input, Label, Select } from './ui';
 
@@ -292,12 +293,12 @@ export function FilterBar({
 }) {
   const [open, setOpen] = useState(false);
   const [viewsOpen, setViewsOpen] = useState(false);
-  // The channel has its own button next to the search, so it is not counted in "Filtri".
-  const n = activeFilterCount({ ...filters, q: '', decisions: [], channel: null });
+  // The channel and the topic have their own buttons next to the search, so they are not counted in "Filtri".
+  const n = activeFilterCount({ ...filters, q: '', decisions: [], channel: null, topic: null });
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
-        <div className={cn('relative flex-1', compact ? 'min-w-36' : 'min-w-48')}>
+        <div className={cn('relative flex-1', compact ? 'min-w-28' : 'min-w-48')}>
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden />
           <Input
             id="triage-search"
@@ -313,6 +314,7 @@ export function FilterBar({
           />
         </div>
         <ChannelPicker value={filters.channel} onChange={(channel) => onChange({ ...filters, channel })} videos={videos} compact={compact} />
+        <TopicPicker value={filters.topic} onChange={(topic) => onChange({ ...filters, topic })} videos={videos} compact={compact} />
         <Button variant="secondary" onClick={() => setOpen(true)} aria-label={`Filtri${n ? ` (${n} vklopljenih)` : ''}`}>
           <SlidersHorizontal className="size-4" aria-hidden />
           {compact ? null : 'Filtri'}

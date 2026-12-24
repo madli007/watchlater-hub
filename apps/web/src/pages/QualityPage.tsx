@@ -1,12 +1,13 @@
 import { CheckCircle2, Info, Trash2 } from 'lucide-react';
 import { useMemo } from 'react';
 import { Link } from 'react-router';
-import { buildQuality, overrideDiagnostics, type QualityCategory } from '@wlh/domain';
+import { buildQuality, overrideDiagnostics, topicDiagnostics, type QualityCategory } from '@wlh/domain';
 import { MiniVideoList, OVERRIDE_LABELS, overrideText, useGroupOverrideActions } from '@/components/insights-ui';
+import { useTopicActions } from '@/components/topics-ui';
 import { Button, Card, PageHeader, Spinner } from '@/components/ui';
 import { useData } from '@/lib/data';
 import { today } from '@/lib/hotkeys';
-import { useGroupOverrides, useImportTimeline } from '@/lib/insights';
+import { useGrouping, useGroupOverrides, useImportTimeline, useTopics } from '@/lib/insights';
 import { cn } from '@/lib/utils';
 
 /** Where a category can be continued in Triage. */
@@ -20,12 +21,15 @@ export function QualityPage() {
   const overrides = useGroupOverrides();
   const timeline = useImportTimeline();
   const actions = useGroupOverrideActions();
+  const topicActions = useTopicActions();
+  const { grouping } = useGrouping();
+  const { topics, overrides: topicOverrides, ready: topicsReady } = useTopics();
   const categories = useMemo(() => {
     const present = videos.filter((v) => v.present);
-    return buildQuality(videos, { today: today(), importDays: timeline.days, overrideDiagnostics: overrideDiagnostics(overrides.data ?? [], present) });
-  }, [videos, overrides.data, timeline.days]);
+    return buildQuality(videos, { today: today(), importDays: timeline.days, overrideDiagnostics: overrideDiagnostics(overrides.data ?? [], present), topicDiagnostics: topicDiagnostics(topics, topicOverrides, videos, grouping) });
+  }, [videos, overrides.data, timeline.days, topics, topicOverrides, grouping]);
 
-  if (loading || overrides.isPending || timeline.loading) return <Spinner />;
+  if (loading || overrides.isPending || timeline.loading || !topicsReady) return <Spinner />;
   const problems = categories.filter((c) => !c.info && c.count > 0).length;
 
   return (
@@ -69,6 +73,37 @@ export function QualityPage() {
                       </span>
                       <Button size="iconSm" variant="ghost" aria-label="Izbriši osirotel popravek" onClick={() => void actions.remove(d.override.id)}>
                         <Trash2 className="size-4" aria-hidden />
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              {c.topics?.length ? (
+                <ul className="mt-2 divide-y divide-border text-sm">
+                  {c.topics.map((d) => (
+                    <li key={d.topic.id} className="flex items-center gap-2 py-1.5">
+                      <span className="min-w-0 flex-1">
+                        <span className="font-medium">{d.topic.name}</span>
+                        <span className="text-muted">
+                          {d.missingVideos.length ? ` · popravkov za odsotne videe ${d.missingVideos.length}` : ''}
+                          {d.missingSeries.length ? ` · serije brez videov: ${d.missingSeries.join(', ')}` : ''}
+                        </span>
+                      </span>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        aria-label={`Počisti ${d.topic.name}`}
+                        onClick={() => {
+                          if (d.missingVideos.length) void topicActions.correct(d.topic.id, { clear: d.missingVideos }, `Tematika »${d.topic.name}«: osiroteli popravki odstranjeni.`);
+                          if (d.missingSeries.length)
+                            void topicActions.save(
+                              { ...d.topic, config: { ...d.topic.config, series: d.topic.config.series.filter((s) => !d.missingSeries.includes(s)) } },
+                              `Tematika »${d.topic.name}«: serije brez videov odstranjene.`,
+                              d.topic,
+                            );
+                        }}
+                      >
+                        Počisti
                       </Button>
                     </li>
                   ))}

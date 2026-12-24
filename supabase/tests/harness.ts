@@ -40,6 +40,7 @@ export async function seedOwner(db: PGlite | Transaction, owner: string, suffix 
   const importId = owner.slice(0, 8) + '-0000-4000-8000-00000000000' + suffix;
   const runId = owner.slice(0, 8) + '-0000-4000-8000-0000000000f' + suffix;
   const planId = owner.slice(0, 8) + '-0000-4000-8000-0000000000e' + suffix;
+  const topicId = owner.slice(0, 8) + '-0000-4000-8000-0000000000d' + suffix;
   const vid = (n: number) => `vid${suffix}${owner.slice(0, 1)}${String(n).padStart(6, '0')}`;
   await db.exec(`
     insert into public.imports (owner_id, id, source, status, committed_at, item_count)
@@ -63,6 +64,8 @@ export async function seedOwner(db: PGlite | Transaction, owner: string, suffix 
     insert into public.group_overrides (owner_id, kind, payload) values ('${owner}', 'exclude', '{"video_ids":["${vid(1)}"]}');
     insert into public.watch_plans (owner_id, id, name) values ('${owner}', '${planId}', 'Plan ${suffix}');
     insert into public.watch_plan_items (owner_id, plan_id, video_id) values ('${owner}', '${planId}', '${vid(1)}');
+    insert into public.topics (owner_id, id, name) values ('${owner}', '${topicId}', 'Tematika ${suffix}');
+    insert into public.topic_overrides (owner_id, topic_id, video_id, kind) values ('${owner}', '${topicId}', '${vid(1)}', 'exclude');
   `);
 }
 

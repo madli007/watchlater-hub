@@ -49,6 +49,8 @@ export const filtersSchema = z.object({
   added: z.string().regex(/^\d{4}-\d{2}$/).nullable().catch(null),
   /** Series/group id (needs FilterContext.groupOf). */
   group: z.string().max(200).nullable().catch(null),
+  /** Topic id (needs FilterContext.topicsOf). */
+  topic: z.string().max(100).nullable().catch(null),
   sort: z.enum(SORT_KEYS).catch('playlist'),
 });
 
@@ -93,6 +95,7 @@ export function filtersToParams(f: Filters): URLSearchParams {
   if (f.scoreMin !== null) p.set('score', String(f.scoreMin));
   if (f.added) p.set('added', f.added);
   if (f.group) p.set('grp', f.group);
+  if (f.topic) p.set('topic', f.topic);
   if (f.sort !== 'playlist') p.set('sort', f.sort);
   return p;
 }
@@ -118,6 +121,7 @@ export function filtersFromParams(p: URLSearchParams): Filters {
     scoreMin: numOrNull(p.get('score')),
     added: p.get('added'),
     group: p.get('grp'),
+    topic: p.get('topic'),
     sort: p.get('sort') ?? 'playlist',
   });
 }
@@ -141,6 +145,8 @@ export type FilterContext = {
   importDays?: ReadonlyMap<string, string>;
   /** video id → group id */
   groupOf?: ReadonlyMap<string, string>;
+  /** video id → topic ids */
+  topicsOf?: ReadonlyMap<string, readonly string[]>;
 };
 
 const searchCache = new WeakMap<VideoRow, string>();
@@ -171,6 +177,7 @@ export function matchVideo(v: VideoRow, f: Filters, ctx: FilterContext, terms: s
     if (!d || d.slice(0, 7) !== f.added) return false;
   }
   if (f.group && ctx.groupOf?.get(v.video_id) !== f.group) return false;
+  if (f.topic && !ctx.topicsOf?.get(v.video_id)?.includes(f.topic)) return false;
   if (f.availability === 'available' && v.is_unavailable) return false;
   if (f.availability === 'unavailable' && !v.is_unavailable) return false;
   if (f.note === 'yes' && !v.note.trim()) return false;

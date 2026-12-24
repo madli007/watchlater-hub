@@ -1,4 +1,4 @@
-import { Layers, ListPlus, Search, Split, Tags, Trash2, Ungroup } from 'lucide-react';
+import { Layers, ListPlus, Search, Shapes, Split, Tags, Trash2, Ungroup } from 'lucide-react';
 import { useDeferredValue, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import {
@@ -16,6 +16,7 @@ import {
 import { GroupKeepDialog } from '@/components/GroupKeepDialog';
 import { AddToPlanDialog, OVERRIDE_LABELS, overrideText, useGroupOverrideActions } from '@/components/insights-ui';
 import { Button, Card, ConfirmDialog, Dialog, EmptyState, Input, Label, PageHeader, Segmented, Spinner } from '@/components/ui';
+import { SeriesTopicDialog } from '@/components/topics-ui';
 import { DECISION_TONE } from '@/components/video';
 import { useData } from '@/lib/data';
 import { liveMembers, useGrouping } from '@/lib/insights';
@@ -35,6 +36,7 @@ export function GroupsPage() {
   const [keep, setKeep] = useState<VideoGroup | null>(null);
   const [planFor, setPlanFor] = useState<string[] | null>(null);
   const [aliasFor, setAliasFor] = useState<VideoGroup | null>(null);
+  const [topicFor, setTopicFor] = useState<VideoGroup | null>(null);
   const [dissolve, setDissolve] = useState<VideoGroup | null>(null);
   const query = useDeferredValue(q);
 
@@ -130,6 +132,11 @@ export function GroupsPage() {
                     <Button size="iconSm" variant="ghost" aria-label={`Dodaj ${g.title} v plan`} onClick={() => setPlanFor(liveMembers(g, byId).map((v) => v.video_id))}>
                       <ListPlus className="size-4" aria-hidden />
                     </Button>
+                    {g.kind === 'series' && g.base ? (
+                      <Button size="iconSm" variant="ghost" aria-label={`Dodaj serijo ${g.title} v tematiko`} title="Dodaj serijo v tematiko" onClick={() => setTopicFor(g)}>
+                        <Shapes className="size-4" aria-hidden />
+                      </Button>
+                    ) : null}
                     {g.kind === 'series' && g.channelKey && g.base ? (
                       <Button size="iconSm" variant="ghost" aria-label={`Vzdevek serije ${g.title}`} onClick={() => setAliasFor(g)}>
                         <Tags className="size-4" aria-hidden />
@@ -157,6 +164,7 @@ export function GroupsPage() {
         <GroupKeepDialog group={keep} onClose={() => setKeep(null)} />
       ) : null}
       <AddToPlanDialog open={!!planFor} onOpenChange={(o) => !o && setPlanFor(null)} videoIds={planFor ?? []} />
+      {topicFor?.base ? <SeriesTopicDialog base={topicFor.base} title={topicFor.title} onClose={() => setTopicFor(null)} /> : null}
       {aliasFor ? <AliasDialog group={aliasFor} groups={grouping.groups} onClose={() => setAliasFor(null)} onSave={actions.save} /> : null}
       <ConfirmDialog
         open={!!dissolve}

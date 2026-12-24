@@ -1,5 +1,5 @@
-import type { ActivityDay, DecisionPatch, ImportPreview, ImportRules, ParsedExport, PlanItem, Rule, VideoRow, WatchPlan } from '@wlh/domain';
-import { normalizeOverrides, normalizeRule } from '@wlh/domain';
+import type { ActivityDay, DecisionPatch, ImportPreview, ImportRules, ParsedExport, PlanItem, Rule, Topic, TopicOverride, VideoRow, WatchPlan } from '@wlh/domain';
+import { normalizeOverrides, normalizeRule, normalizeTopic, normalizeTopicOverride } from '@wlh/domain';
 import { chunk, IMPORT_CHUNK_SIZE } from '@wlh/domain';
 import { BackendError, isNetworkError, type Backend, type Overview } from './backend';
 
@@ -236,10 +236,33 @@ export const deleteWatchPlan = (b: Backend, id: string) => b.rpc('delete_watch_p
 
 export const getActivity = (b: Backend) => b.rpc<ActivityDay[]>('get_activity');
 
+// Topics (prompt 05): definitions and manual corrections; membership is computed on the client.
+export type TopicsState = { topics: Topic[]; overrides: TopicOverride[] };
+export type TopicOverrideChange = { include: string[]; exclude: string[]; clear: string[] };
+
+export async function getTopics(b: Backend): Promise<TopicsState> {
+  const res = await b.rpc<{ topics: unknown[]; overrides: unknown[] }>('get_topics');
+  return {
+    topics: res.topics.map(normalizeTopic).filter((t): t is Topic => t !== null),
+    overrides: res.overrides.map(normalizeTopicOverride).filter((o): o is TopicOverride => o !== null),
+  };
+}
+export async function saveTopic(b: Backend, topic: { id?: string; name: string; config: Topic['config'] }): Promise<Topic> {
+  const saved = normalizeTopic(await b.rpc<unknown>('save_topic', { p_topic: topic }));
+  if (!saved) throw new Error('Strežnik je vrnil neveljavno tematiko.');
+  return saved;
+}
+export const deleteTopic = (b: Backend, id: string) => b.rpc('delete_topic', { p_id: id });
+export const setTopicOverrides = (b: Backend, topicId: string, c: TopicOverrideChange) =>
+  b.rpc<{ previous: { video_id: string; kind: 'include' | 'exclude' }[] }>('set_topic_overrides', { p_topic_id: topicId, p_include: c.include, p_exclude: c.exclude, p_clear: c.clear });
+
 export function describeError(e: unknown): string {
   if (e instanceof BackendError) {
     if (e.kind === 'network') return 'Ni povezave s strežnikom. Poskusi znova, ko bo povezava spet delovala.';
     if (e.kind === 'auth') return 'Seja je potekla. Prijavi se znova.';
+    const inUse = /topic_in_use: (.*)/.exec(e.message);
+    if (inUse) return `Tematiko uporabljajo pravila: ${inUse[1]}. Najprej jih spremeni ali izbriši.`;
+    if (/a topic with this name already exists/.test(e.message)) return 'Tematika s tem imenom že obstaja.';
     return `Strežnik je zavrnil zahtevo: ${e.message}`;
   }
   return e instanceof Error ? e.message : String(e);

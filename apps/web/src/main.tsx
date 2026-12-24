@@ -50,6 +50,7 @@ const router = createHashRouter([
       { path: 'uvoz', lazy: async () => ({ Component: (await import('./pages/ImportPage')).ImportPage }) },
       { path: 'zgodovina', lazy: async () => ({ Component: (await import('./pages/HistoryPage')).HistoryPage }) },
       { path: 'skupine', lazy: async () => ({ Component: (await import('./pages/GroupsPage')).GroupsPage }) },
+      { path: 'tematike', lazy: async () => ({ Component: (await import('./pages/TopicsPage')).TopicsPage }) },
       { path: 'plani', lazy: async () => ({ Component: (await import('./pages/PlansPage')).PlansPage }) },
       { path: 'pravila', lazy: async () => ({ Component: (await import('./pages/RulesPage')).RulesPage }) },
       { path: 'statistika', lazy: async () => ({ Component: (await import('./pages/StatsPage')).StatsPage }) },

@@ -1,19 +1,78 @@
-import { Wand2 } from 'lucide-react';
-import { useMemo } from 'react';
+import { Plus, Shapes, Wand2 } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { Link } from 'react-router';
 import { DECISION_LABELS, evaluateRules, LIKELY_DELETE_SCORE, ruleIdOfSource, sortRules, type VideoRow } from '@wlh/domain';
 import { useData } from '@/lib/data';
-import { useRules, useScores } from '@/lib/insights';
+import { useRules, useScores, useTopics } from '@/lib/insights';
 import { cn } from '@/lib/utils';
+import { reasonText, TopicAssignDialog, useTopicActions } from './topics-ui';
 import { Button } from './ui';
 
-/** Rules that match this video (suggestions), who decided it, and its cleanup score with reasons. */
+/** Topics of the video with the reason for each, and manual corrections. */
+function VideoTopics({ video }: { video: VideoRow }) {
+  const { topics, overrides, assignment } = useTopics();
+  const actions = useTopicActions();
+  const [adding, setAdding] = useState(false);
+  const hits = assignment.hits.get(video.video_id) ?? [];
+  const excluded = overrides.filter((o) => o.video_id === video.video_id && o.kind === 'exclude');
+  const nameOf = (id: string) => topics.find((t) => t.id === id)?.name ?? '';
+  if (!topics.length) return null;
+  return (
+    <section aria-label="Tematike" className="space-y-1 rounded-lg border border-border p-3 text-sm">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">Tematike</h3>
+        <Button size="sm" variant="ghost" onClick={() => setAdding(true)}>
+          <Plus className="size-3.5" aria-hidden /> Dodaj v tematiko
+        </Button>
+      </div>
+      <ul className="space-y-1">
+        {hits.map((h) => (
+          <li key={h.topicId} className="flex flex-wrap items-center gap-2">
+            <span className="min-w-0 flex-1 basis-40">
+              <Link to={`/triage?topic=${h.topicId}`} className="font-medium hover:underline">
+                <Shapes className="mr-1 inline size-3.5" aria-hidden />
+                {nameOf(h.topicId)}
+              </Link>
+              <span className="text-xs text-muted"> · {reasonText(h.reasons)}</span>
+            </span>
+            <Button size="sm" variant="ghost" aria-label={`Izloči iz tematike ${nameOf(h.topicId)}`} onClick={() => void actions.correct(h.topicId, { exclude: [video.video_id] }, `Izločeno iz tematike »${nameOf(h.topicId)}«.`)}>
+              Izloči
+            </Button>
+          </li>
+        ))}
+        {excluded.map((o) => (
+          <li key={o.topic_id} className="flex flex-wrap items-center gap-2 text-xs text-muted">
+            <span className="min-w-0 flex-1 basis-40">ročno izločen iz »{nameOf(o.topic_id)}«</span>
+            <Button size="sm" variant="ghost" aria-label={`Odstrani popravek ${nameOf(o.topic_id)}`} onClick={() => void actions.correct(o.topic_id, { clear: [video.video_id] }, `Popravek za »${nameOf(o.topic_id)}« odstranjen.`)}>
+              Vrni
+            </Button>
+          </li>
+        ))}
+        {!hits.length && !excluded.length ? <li className="text-xs text-muted">V nobeni tematiki.</li> : null}
+      </ul>
+      {adding ? <TopicAssignDialog open addOnly onOpenChange={setAdding} videoIds={[video.video_id]} /> : null}
+    </section>
+  );
+}
+
 export function VideoInsights({ video }: { video: VideoRow }) {
+  return (
+    <>
+      <VideoTopics video={video} />
+      <RuleInsights video={video} />
+    </>
+  );
+}
+
+/** Rules that match this video (suggestions), who decided it, and its cleanup score with reasons. */
+function RuleInsights({ video }: { video: VideoRow }) {
   const { decide } = useData();
   const rules = useRules();
   const scores = useScores();
+  const { topicsOf } = useTopics().assignment;
   const all = rules.data?.rules;
   const sorted = useMemo(() => sortRules((all ?? []).filter((r) => r.enabled)), [all]);
-  const ev = useMemo(() => evaluateRules(video, sorted), [video, sorted]);
+  const ev = useMemo(() => evaluateRules(video, sorted, topicsOf), [video, sorted, topicsOf]);
   const sourceRule = ruleIdOfSource(video.decision_source);
   const decidedBy = sourceRule ? all?.find((r) => r.id === sourceRule) : undefined;
   const score = scores.get(video.video_id);

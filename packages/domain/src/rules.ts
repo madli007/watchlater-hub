@@ -37,7 +37,8 @@ export const RULE_MODE_HELP: Record<RuleMode, string> = {
   always: 'Ob vsakem uvozu znova preveri vse neodločene videe in videe, ki jih je odločilo pravilo.',
 };
 
-const words = (max: number) =>
+/** Lenient list of trimmed, distinct strings (rule and topic definitions). */
+export const wordList = (max: number) =>
   z
     .array(z.unknown())
     .catch([])
@@ -55,14 +56,16 @@ const words = (max: number) =>
     });
 
 export const ruleConfigSchema = z.object({
-  keywords: words(50),
-  negative: words(50),
+  keywords: wordList(50),
+  negative: wordList(50),
   /** Channel keys (`UC…`, `@handle` or `name:…`, see channelKey()). */
-  channels: words(50),
+  channels: wordList(50),
   /** Display names for the channel keys (only for the editor). */
   channelLabels: z.record(z.string(), z.string()).catch({}),
-  tags: words(20),
+  tags: wordList(20),
   tagLogic: z.enum(['and', 'or']).catch('or'),
+  /** Topic ids (any of them). Only for the keyword kind; needs the topic assignment when matching. */
+  topics: wordList(20),
 });
 export type RuleConfig = z.infer<typeof ruleConfigSchema>;
 
@@ -113,7 +116,7 @@ export function validateRule(rule: Pick<Rule, 'name' | 'kind' | 'config' | 'deci
   const errors: string[] = [];
   if (!cleanText(rule.name)) errors.push('Pravilo potrebuje ime.');
   if (!rule.decision && !normalizeTag(rule.tag ?? '')) errors.push('Pravilo mora postaviti odločitev ali oznako.');
-  if (rule.kind === 'keyword' && !rule.config.keywords.length && !rule.config.tags.length) errors.push('Vpiši vsaj eno ključno besedo.');
+  if (rule.kind === 'keyword' && !rule.config.keywords.length && !rule.config.tags.length && !rule.config.topics.length) errors.push('Vpiši vsaj eno ključno besedo ali izberi tematiko.');
   if (rule.kind === 'channel' && !rule.config.channels.length) errors.push('Izberi vsaj en kanal.');
   if (rule.kind === 'tag' && !rule.config.tags.length) errors.push('Vpiši vsaj eno oznako.');
   return errors;
@@ -123,7 +126,7 @@ export function validateRule(rule: Pick<Rule, 'name' | 'kind' | 'config' | 'deci
 // Matching
 // ---------------------------------------------------------------------------
 /** Folded text split into words, padded with spaces: " the last of us ". */
-function wordText(value: string): string {
+export function wordText(value: string): string {
   return ' ' + foldText(value).replace(/[^\p{L}\p{N}]+/gu, ' ').trim() + ' ';
 }
 
@@ -142,13 +145,24 @@ function haystack(v: Pick<VideoRow, 'title' | 'channel_name' | 'channel_handle' 
  * so "art" matched "party" and "ep" matched almost everything.
  */
 export function keywordMatches(hay: string, keyword: string): boolean {
-  const prefix = keyword.trim().endsWith('*');
-  const kw = wordText(keyword.replace(/\*+$/, '')).trim();
-  if (!kw) return false;
-  return prefix ? hay.includes(' ' + kw) : hay.includes(' ' + kw + ' ');
+  const needle = keywordNeedle(keyword);
+  return needle !== null && hay.includes(needle);
 }
 
-type Matchable = Pick<VideoRow, 'title' | 'channel_name' | 'channel_handle' | 'channel_id' | 'tags'>;
+/** What a keyword looks for in a wordText(): " kw ", " kw" for `kw*`, null when nothing is left of it. */
+export function keywordNeedle(keyword: string): string | null {
+  const kw = wordText(keyword.replace(/\*+$/, '')).trim();
+  if (!kw) return null;
+  return keyword.trim().endsWith('*') ? ' ' + kw : ' ' + kw + ' ';
+}
+
+/** video id → topic ids (assignTopics). */
+export type TopicsOf = ReadonlyMap<string, readonly string[]>;
+
+/** Without the topic assignment a rule with a topic matches nothing. */
+export const ruleUsesTopics = (r: Pick<Rule, 'kind' | 'config'>): boolean => r.kind === 'keyword' && r.config.topics.length > 0;
+
+type Matchable = Pick<VideoRow, 'video_id' | 'title' | 'channel_name' | 'channel_handle' | 'channel_id' | 'tags'>;
 
 function tagsMatch(v: Matchable, tags: string[], logic: 'and' | 'or'): boolean {
   const have = new Set(v.tags.map((t) => foldText(t)));
@@ -156,16 +170,20 @@ function tagsMatch(v: Matchable, tags: string[], logic: 'and' | 'or'): boolean {
   return logic === 'and' ? hits.every(Boolean) : hits.some(Boolean);
 }
 
-export function ruleMatches(rule: Pick<Rule, 'kind' | 'config'>, v: Matchable): boolean {
+export function ruleMatches(rule: Pick<Rule, 'kind' | 'config'>, v: Matchable, topicsOf?: TopicsOf): boolean {
   const c = rule.config;
   if (rule.kind === 'channel') return c.channels.includes(channelKey(v));
   if (rule.kind === 'tag') return c.tags.length > 0 && tagsMatch(v, c.tags, c.tagLogic);
   if (c.channels.length && !c.channels.includes(channelKey(v))) return false;
   if (c.tags.length && !tagsMatch(v, c.tags, c.tagLogic)) return false;
+  if (c.topics.length) {
+    const have = topicsOf?.get(v.video_id);
+    if (!have || !c.topics.some((t) => have.includes(t))) return false;
+  }
   const hay = haystack(v);
   if (c.keywords.length && !c.keywords.some((k) => keywordMatches(hay, k))) return false;
   if (c.negative.some((k) => keywordMatches(hay, k))) return false;
-  return c.keywords.length > 0 || c.tags.length > 0;
+  return c.keywords.length > 0 || c.tags.length > 0 || c.topics.length > 0;
 }
 
 /** Higher priority first; equal priority: older rule first (stable, deterministic). */
@@ -184,8 +202,8 @@ export type RuleEvaluation = {
 };
 
 /** Every matching rule for one video (`rules` must already be sorted). */
-export function evaluateRules(v: Matchable, rules: readonly Rule[]): RuleEvaluation {
-  const matches = rules.filter((r) => ruleMatches(r, v));
+export function evaluateRules(v: Matchable, rules: readonly Rule[], topicsOf?: TopicsOf): RuleEvaluation {
+  const matches = rules.filter((r) => ruleMatches(r, v, topicsOf));
   const decisionRule = matches.find((r) => r.decision) ?? null;
   const decisions = new Set(matches.map((r) => r.decision).filter(Boolean));
   return {
@@ -243,7 +261,7 @@ function rulesInScope(rules: readonly Rule[], scope: RuleScope, videoId: string)
   return rules.filter((r) => r.enabled && (r.mode === 'always' || (r.mode === 'apply_undecided' && scope.newIds.has(videoId))));
 }
 
-export function planRuleChanges(videos: readonly VideoRow[], rules: readonly Rule[], scope: RuleScope): RulePlan {
+export function planRuleChanges(videos: readonly VideoRow[], rules: readonly Rule[], scope: RuleScope, topicsOf?: TopicsOf): RulePlan {
   const sorted = sortRules(rules.filter((r) => scope.kind === 'manual' || r.mode !== 'suggest'));
   const plan: RulePlan = { changes: [], matched: new Map(), decisions: [], tagged: 0, conflicts: [], skippedManual: [], skippedProtected: [] };
   if (!sorted.length) return plan;
@@ -251,7 +269,7 @@ export function planRuleChanges(videos: readonly VideoRow[], rules: readonly Rul
     if (!v.present) continue;
     const applicable = rulesInScope(sorted, scope, v.video_id);
     if (!applicable.length) continue;
-    const ev = evaluateRules(v, applicable);
+    const ev = evaluateRules(v, applicable, topicsOf);
     if (!ev.matches.length) continue;
     for (const r of ev.matches) plan.matched.set(r.id, (plan.matched.get(r.id) ?? 0) + 1);
     if (ev.conflict) {

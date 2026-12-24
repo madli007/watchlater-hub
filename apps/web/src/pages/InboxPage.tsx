@@ -1,22 +1,23 @@
 import { Download, Inbox, Play, Upload } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
-import { channelOptions, compareVideos, DEFAULT_FILTERS, filterVideos, isFromLatestImport, normalizeFilters, pendingItems, ruleMatches, sortRules, tagOptions, type VideoRow } from '@wlh/domain';
+import { channelOptions, compareVideos, DEFAULT_FILTERS, filterVideos, isFromLatestImport, normalizeFilters, pendingItems, ruleMatches, sortRules, tagOptions, topicStats, type VideoRow } from '@wlh/domain';
 import { CardTriage, emptyStats, loadCardSession, saveCardSession, type CardSession } from '@/components/CardTriage';
 import { useSavedViews } from '@/components/filters';
 import { Button, Card, EmptyState, Label, PageHeader, Select, Spinner, Stat, formatDateTime } from '@/components/ui';
 import { useData, useOverview } from '@/lib/data';
-import { liveMembers, useFilterContext, useGrouping, usePlans, useRules } from '@/lib/insights';
+import { liveMembers, useFilterContext, useGrouping, usePlans, useRules, useTopics } from '@/lib/insights';
 
 const STORAGE = 'inbox';
 
-type Source = 'new' | 'oldest' | 'channel' | 'view' | 'group' | 'rule' | 'tag' | 'plan';
+type Source = 'new' | 'oldest' | 'channel' | 'view' | 'group' | 'rule' | 'tag' | 'topic' | 'plan';
 
 export function InboxPage() {
   const overview = useOverview();
   const { videos, byId, loading, latestImportId } = useData();
   const ctx = useFilterContext();
   const plans = usePlans();
+  const { topics } = useTopics();
   const rules = useRules();
   const [pick, setPick] = useState('');
   const views = useSavedViews();
@@ -35,6 +36,7 @@ export function InboxPage() {
   const channels = useMemo(() => channelOptions(undecided), [undecided]);
   const tags = useMemo(() => tagOptions(undecided), [undecided]);
   const sortedRules = useMemo(() => sortRules(rules.data?.rules ?? []), [rules.data]);
+  const topicRows = useMemo(() => topicStats(undecided, topics, ctx.topicsOf ?? new Map()).rows, [undecided, topics, ctx.topicsOf]);
   // Grouping is computed once and cached across pages.
   const { grouping } = useGrouping();
   const openGroups = useMemo(
@@ -60,9 +62,13 @@ export function InboxPage() {
     }
     if (src === 'rule') {
       const r = sortedRules.find((o) => o.id === pick);
-      return { ids: r ? list(undecided.filter((v) => ruleMatches(r, v))) : [], label: `Pravilo: ${r?.name ?? ''}` };
+      return { ids: r ? list(undecided.filter((v) => ruleMatches(r, v, ctx.topicsOf))) : [], label: `Pravilo: ${r?.name ?? ''}` };
     }
     if (src === 'tag') return { ids: pick ? list(filterVideos(undecided, { ...DEFAULT_FILTERS, tag: pick }, ctx)) : [], label: `Oznaka: ${pick}` };
+    if (src === 'topic') {
+      const t = topics.find((o) => o.id === pick);
+      return { ids: t ? list(filterVideos(undecided, { ...DEFAULT_FILTERS, topic: t.id }, ctx)) : [], label: `Tematika: ${t?.name ?? ''}` };
+    }
     if (src === 'plan') {
       const p = plans.data?.find((o) => o.id === pick);
       return { ids: p ? pendingItems(p).map((i) => i.video_id).filter((id) => byId.get(id)?.present) : [], label: `Plan: ${p?.name ?? ''}` };
@@ -95,12 +101,12 @@ export function InboxPage() {
 
   const ov = overview.data;
   const preview = idsFor(source);
-  const needsPick = source === 'group' || source === 'rule' || source === 'tag' || source === 'plan';
+  const needsPick = source === 'group' || source === 'rule' || source === 'tag' || source === 'topic' || source === 'plan';
   const canStart = preview.ids.length > 0 && (source !== 'channel' || channel) && (source !== 'view' || viewId) && (!needsPick || pick);
 
   return (
     <>
-      <PageHeader title="Novo" description="Odločanje en video naenkrat: novi iz zadnjega uvoza, najstarejši, kanal ali shranjen pogled." />
+      <PageHeader title="Novo" description="Odločanje en video naenkrat: novi iz zadnjega uvoza, najstarejši, kanal, tematika ali shranjen pogled." />
       {overview.isPending || loading ? <Spinner /> : null}
       {overview.isError ? (
         <Card role="alert" className="p-4 text-sm text-danger">
@@ -196,6 +202,7 @@ export function InboxPage() {
                     <option value="group">Skupina ali serija …</option>
                     <option value="rule">Pravilo …</option>
                     <option value="tag">Oznaka …</option>
+                    <option value="topic">Tematika …</option>
                     <option value="plan">Plan …</option>
                   </Select>
                 </div>
@@ -214,7 +221,7 @@ export function InboxPage() {
                 ) : null}
                 {needsPick ? (
                   <div className="space-y-1">
-                    <Label htmlFor="inbox-pick">{source === 'group' ? 'Skupina (neodločeni)' : source === 'rule' ? 'Pravilo (neodločeni)' : source === 'tag' ? 'Oznaka (neodločeni)' : 'Plan (čakajoči)'}</Label>
+                    <Label htmlFor="inbox-pick">{source === 'group' ? 'Skupina (neodločeni)' : source === 'rule' ? 'Pravilo (neodločeni)' : source === 'tag' ? 'Oznaka (neodločeni)' : source === 'topic' ? 'Tematika (neodločeni)' : 'Plan (čakajoči)'}</Label>
                     <Select id="inbox-pick" value={pick} onChange={(e) => setPick(e.target.value)}>
                       <option value="">Izberi …</option>
                       {source === 'group'
@@ -235,6 +242,13 @@ export function InboxPage() {
                         ? tags.map((t) => (
                             <option key={t.tag} value={t.tag}>
                               {t.tag} ({t.count})
+                            </option>
+                          ))
+                        : null}
+                      {source === 'topic'
+                        ? topicRows.map((t) => (
+                            <option key={t.id} value={t.id}>
+                              {t.name} ({t.count})
                             </option>
                           ))
                         : null}

@@ -26,8 +26,10 @@ import {
   getIngestPayload,
   getOverview,
   getRules,
+  getTopics,
   getVideos,
   isRulesChanged,
+  listGroupOverrides,
   listImports,
   runImport,
   runScriptImport,
@@ -36,7 +38,7 @@ import {
 } from '@/lib/api';
 import { MiniVideoList } from '@/components/insights-ui';
 import { overviewKey, useData, useOverview, videosKey } from '@/lib/data';
-import { rulesKey } from '@/lib/insights';
+import { overridesKey, rulesKey, topicsKey } from '@/lib/insights';
 import { cn } from '@/lib/utils';
 
 type ScriptWarning = { code: string; message: string; serious: boolean };
@@ -98,22 +100,28 @@ export function ImportPage() {
     await showPreview(fileName, parsed.data, t0, { scriptWarnings: [] });
   }
 
-  /** Fresh server state, the latest import and the current rules: the baseline of a preview. */
+  /**
+   * Fresh server state, the latest import and the current rules: the baseline of a preview.
+   * The rules revision covers topics and group corrections, so it is read before them: a change in
+   * between makes the commit fail (rules_changed) instead of writing an outcome nobody saw.
+   */
   async function fetchBaseline() {
-    const [current, overview, rules] = await Promise.all([
+    const rules = await queryClient.fetchQuery({ queryKey: rulesKey(session?.userId), queryFn: () => getRules(backend), staleTime: 0 });
+    const [current, overview, topics, groupOverrides] = await Promise.all([
       queryClient.fetchQuery({ queryKey: videosKey(session?.userId), queryFn: () => getVideos(backend), staleTime: 0 }),
       queryClient.fetchQuery({ queryKey: overviewKey(session?.userId), queryFn: () => getOverview(backend), staleTime: 0 }),
-      queryClient.fetchQuery({ queryKey: rulesKey(session?.userId), queryFn: () => getRules(backend), staleTime: 0 }),
+      queryClient.fetchQuery({ queryKey: topicsKey(session?.userId), queryFn: () => getTopics(backend), staleTime: 0 }),
+      queryClient.fetchQuery({ queryKey: overridesKey(session?.userId), queryFn: () => listGroupOverrides(backend), staleTime: 0 }),
     ]);
     const last = overview.latest_import_id
       ? { id: overview.latest_import_id, exported_at: overview.latest_import_exported_at, fingerprint: overview.latest_import_fingerprint }
       : null;
-    return { current: current as VideoRow[], last, rules };
+    return { current: current as VideoRow[], last, rules, topics: { topics: topics.topics, topicOverrides: topics.overrides, groupOverrides } };
   }
 
   function previewOf(parsed: ParsedExport, base: Awaited<ReturnType<typeof fetchBaseline>>) {
     const preview = buildImportPreview(parsed, base.current, base.last);
-    return { preview, ruled: planImportRules(preview, base.current, base.rules.rules, base.rules.revision) };
+    return { preview, ruled: planImportRules(preview, base.current, base.rules.rules, base.rules.revision, base.topics) };
   }
 
   async function showPreview(fileName: string, parsed: ParsedExport, t0: number, extra: Pick<Loaded, 'scriptImportId' | 'scriptWarnings'>) {
@@ -218,7 +226,7 @@ export function ImportPage() {
     } catch (e) {
       if (isRulesChanged(e)) {
         // Nothing was written; the staged rows stay and are committed again after the new preview.
-        setError('Pravila so se medtem spremenila (drug zavihek ali naprava). Pregled sem osvežil z novimi pravili — preveri ga in potrdi znova.');
+        setError('Pravila ali tematike so se medtem spremenile (drug zavihek ali naprava). Pregled sem osvežil z novimi pravili — preveri ga in potrdi znova.');
         await refreshPreview(true);
       } else setError(describeError(e));
     } finally {

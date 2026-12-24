@@ -45,9 +45,9 @@ apps/web/              Vite + React + TS (hash router, Tailwind v4, TanStack Que
   src/auth/            AuthProvider (seja, prijava, odjava, potekla seja)
   src/lib/data.tsx     DataProvider: videi + čakalna vrsta odločitev (decision-queue.ts: optimistično, spori, brez povezave, razveljavitev)
   src/lib/api.ts       tipi in klici RPC
-  src/pages/           Novo, Triage, Čiščenje, Uvoz, Zgodovina, Nastavitve, Prijava
+  src/pages/           Novo, Triage, Skupine, Tematike, Plani, Čiščenje, Uvoz, Pravila, Statistika, Kakovost, Zgodovina, Nastavitve, Prijava
   lab/youtube.html     samo dev:mock: lažni Poznejši ogled + zgrajena skripta (GM_* → mockEdge)
-packages/domain/       čiste funkcije + zod (brez Reacta/Supabasea)
+packages/domain/       čiste funkcije + zod (brez Reacta/Supabasea); topics.ts: pripadnost tematikam se računa tu, v bazi so le definicije
 packages/userscript/   skripta za Tampermonkey (vite-plugin-monkey); selektorji v src/selectors.ts, lažni YouTube v src/testing/
 supabase/functions/    Edge Functions ingest, cleanup-plan (_shared/handlers.ts; npm run build:functions → */index.ts, ni v repu)
 supabase/migrations/   SQL shema, RLS, RPC

@@ -1,5 +1,7 @@
 import type { ImportPreview } from './import-diff';
-import { planRuleChanges, ruleChangesPayload, type Rule, type RulePlan } from './rules';
+import { buildGroups, type GroupOverride } from './grouping';
+import { planRuleChanges, ruleChangesPayload, ruleUsesTopics, type Rule, type RulePlan, type TopicsOf } from './rules';
+import { assignTopics, type Topic, type TopicOverride } from './topics';
 import type { VideoRow } from './video';
 
 /**
@@ -43,10 +45,21 @@ export type ImportRules = {
   payload: { revision: string; changes: ReturnType<typeof ruleChangesPayload> };
 };
 
+export type TopicInputs = { topics: readonly Topic[]; topicOverrides: readonly TopicOverride[]; groupOverrides: readonly GroupOverride[] };
+
+/** Topics of the list as it will be after the import (new videos and new series included). */
+function topicsAfterImport(after: readonly VideoRow[], rules: readonly Rule[], t: TopicInputs | undefined): TopicsOf | undefined {
+  if (!t || !rules.some((r) => r.enabled && r.mode !== 'suggest' && ruleUsesTopics(r))) return undefined;
+  const present = after.filter((v) => v.present);
+  const needsSeries = t.topics.some((x) => x.config.series.length);
+  const grouping = needsSeries ? buildGroups(present, t.groupOverrides) : { groupOf: new Map<string, string>(), byId: new Map() };
+  return assignTopics(present, t.topics, t.topicOverrides, grouping).topicsOf;
+}
+
 /** Rule outcome of an import: `always` rules on all present videos, `apply_undecided` on new and returned ones. */
-export function planImportRules(preview: ImportPreview, current: readonly VideoRow[], rules: readonly Rule[], revision: string): ImportRules {
+export function planImportRules(preview: ImportPreview, current: readonly VideoRow[], rules: readonly Rule[], revision: string, topics?: TopicInputs): ImportRules {
   const after = videosAfterImport(preview, current);
   const newIds = new Set([...preview.added, ...preview.returned].map((v) => v.video_id));
-  const plan = planRuleChanges(after, rules, { kind: 'import', newIds });
+  const plan = planRuleChanges(after, rules, { kind: 'import', newIds }, topicsAfterImport(after, rules, topics));
   return { revision, plan, payload: { revision, changes: ruleChangesPayload(plan.changes) } };
 }

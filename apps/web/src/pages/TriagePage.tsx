@@ -1,5 +1,5 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { CheckSquare, Combine, Keyboard, Layers, List, ListPlus, Rows3, Shield, ShieldOff, Split, Square, Tag, Ungroup, Upload, X } from 'lucide-react';
+import { CheckSquare, Combine, Keyboard, Layers, List, ListPlus, Rows3, Shapes, Shield, ShieldOff, Split, Square, Tag, Ungroup, Upload, X } from 'lucide-react';
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import {
@@ -28,6 +28,7 @@ import { CardTriage, emptyStats, loadCardSession, saveCardSession, type CardSess
 import { FilterBar, FilterChip, useSavedViews } from '@/components/filters';
 import { GroupKeepDialog } from '@/components/GroupKeepDialog';
 import { AddToPlanDialog, useGroupOverrideActions } from '@/components/insights-ui';
+import { TopicAssignDialog } from '@/components/topics-ui';
 import { Button, ConfirmDialog, Dialog, EmptyState, Input, Kbd, Label, Segmented, Spinner } from '@/components/ui';
 import { DecisionIcon, DecisionPill, VideoDetail, VideoThumb, videoMetaLine } from '@/components/video';
 import { useData } from '@/lib/data';
@@ -78,6 +79,7 @@ export function TriagePage() {
   const counts = useMemo(() => countByDecision(filterVideos(videos, { ...deferredFilters, decisions: [] }, ctx)), [videos, deferredFilters, ctx]);
   const group = filters.group ? (grouping.byId.get(filters.group) ?? null) : null;
   const [planIds, setPlanIds] = useState<string[] | null>(null);
+  const [topicIds, setTopicIds] = useState<string[] | null>(null);
   const [keepGroup, setKeepGroup] = useState<VideoGroup | null>(null);
 
   const [density, setDensity] = useState<Density>(() => (localStorage.getItem('wlh-density') as Density) ?? 'comfortable');
@@ -322,6 +324,9 @@ export function TriagePage() {
               <Button size="sm" variant="secondary" onClick={() => setPlanIds(selectedIds)}>
                 <ListPlus className="size-3.5" aria-hidden /> V plan
               </Button>
+              <Button size="sm" variant="secondary" onClick={() => setTopicIds(selectedIds)}>
+                <Shapes className="size-3.5" aria-hidden /> Tematika
+              </Button>
               {selected.size >= 2 ? (
                 <Button
                   size="sm"
@@ -441,6 +446,7 @@ export function TriagePage() {
       />
       <ShortcutsDialog open={help} onOpenChange={setHelp} />
       <AddToPlanDialog open={!!planIds} onOpenChange={(o) => !o && setPlanIds(null)} videoIds={planIds ?? []} onDone={() => setSelected(new Set())} />
+      {topicIds ? <TopicAssignDialog open onOpenChange={(o) => !o && setTopicIds(null)} videoIds={topicIds} onDone={() => setSelected(new Set())} /> : null}
       {keepGroup ? <GroupKeepDialog group={keepGroup} onClose={() => setKeepGroup(null)} /> : null}
     </div>
   );
